@@ -162,13 +162,18 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Apply a query's column filters to the latest value instead of letting them change which value is the latest
 - Match each conversion with its latest event before applying the query's column filters
 - Quote column names that are reserved words, such as `order`, and `user` where the engine reads it as the logged-in user
-- Count missing rows as 0 when filtering by a metric. `{{ Metric('tag_count', ['order']) }} < 3` left out orders without tags. In a filter, a count or sum with nothing to add up is now 0, or the metric's `fill_nulls_with`, so use `= 0` instead of `IS NULL` to find them. Averages, minimums, maximums, percentiles, ratios and derived metrics still have no value there. A sum that isn't a number, such as an `INTERVAL` in PostgreSQL, is now an error in a filter, so convert it in the `expr`, e.g. to seconds
+- Count missing rows as 0 when filtering by a metric. `{{ Metric('tag_count', ['order']) }} < 3` left out orders without tags. In a filter, a count or sum without any rows is now 0, or the metric's `fill_nulls_with`, so use `= 0` instead of `IS NULL` to find them. If there are rows, but all values are NULL, the sum is NULL, as in the results of a query. Averages, minimums, maximums, percentiles, ratios and derived metrics still have no value there. A sum that isn't a number, such as an `INTERVAL` in PostgreSQL, is now an error in a filter, so convert it in the `expr`, e.g. to seconds
 - Keep the ID of a row that's in only one of the joined tables in a query without metrics, such as `order` for an order
   without notes when grouping by `note`, `order` and `order__status`. The ID was empty, filters on it and with `EXISTS`
   were wrong, and with three tables such a row could be repeated. The ID now needs the same type in each of the tables,
   as it already did for metrics from two models. If the types differ, add a cast to the `expr` of the entity
 - Keep a line break inside a quoted value of a filter or an `expr`. Indenting the SQL added spaces to the value, so the
   filter could find other rows
+- Return the median and percentile of a metric with decimals on DuckDB and Redshift, also for a `DECIMAL` column without
+  them. On DuckDB, the median of 1 and 2 was 1 or 2 instead of 1.5. Medians of a date or time are now an error on
+  these two, as on most other engines
+- Compile metrics with an exact median or percentile for BigQuery, which was an error. The approximate one hasn't changed
+- Calculate medians and percentiles of different columns in separate steps on Redshift, which can't have them in one SELECT
 
 ### From MetricFlow after 0.214.0
 

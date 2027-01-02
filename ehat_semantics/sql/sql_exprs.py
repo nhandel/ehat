@@ -1168,6 +1168,7 @@ class SqlWindowFunction(Enum):
     SUM = "SUM"
     ROW_NUMBER = "ROW_NUMBER"
     PERCENTILE_CONT = "PERCENTILE_CONT"
+    PERCENTILE_DISC = "PERCENTILE_DISC"
     LEAD = "LEAD"
 
     @property
@@ -1186,6 +1187,7 @@ class SqlWindowFunction(Enum):
             or self is SqlWindowFunction.MAX
             or self is SqlWindowFunction.SUM
             or self is SqlWindowFunction.PERCENTILE_CONT
+            or self is SqlWindowFunction.PERCENTILE_DISC
         ):
             return False
         else:
@@ -1207,6 +1209,7 @@ class SqlWindowFunction(Enum):
             self is SqlWindowFunction.ROW_NUMBER
             or self is SqlWindowFunction.LEAD
             or self is SqlWindowFunction.PERCENTILE_CONT
+            or self is SqlWindowFunction.PERCENTILE_DISC
         ):
             return False
         else:
