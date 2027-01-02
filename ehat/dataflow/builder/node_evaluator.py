@@ -447,10 +447,9 @@ class NodeEvaluatorForLinkableInstances:
             reverse=True,
         )
 
-    def _get_usefulness(self, recipe: JoinLinkableInstancesRecipe) -> Tuple[int, int]:
-        """Compare by the number of specs. `specs_without_rows` come last, so that the other joins are the same without them."""
-        row_spec_count = sum(spec not in self._specs_without_rows for spec in recipe.satisfiable_linkable_specs)
-        return (row_spec_count, 0 if row_spec_count else len(recipe.satisfiable_linkable_specs))
+    def _get_usefulness(self, recipe: JoinLinkableInstancesRecipe) -> int:
+        """Return the number of specs. `specs_without_rows` don't count, so that the other joins are the same without them."""
+        return sum(spec not in self._specs_without_rows for spec in recipe.satisfiable_linkable_specs)
 
     def _update_candidates_that_can_satisfy_linkable_specs(
         self,

@@ -179,19 +179,12 @@ def _find_problem_with_names(
     """Every name that isn't the one of a function, a type or a unit has to be an input.
 
     e.g. `DATE_TRUNC(status, MONTH)` is for BigQuery. For PostgreSQL, `MONTH` is a column there, but that only gives an error. So
-    it's enough if all units make sense for one warehouse. Other names have to be fine for each of them.
+    the units are from the warehouse that knows most of them. Other names have to be fine for each of them.
     """
     words = frozenset(token.text.upper() for token in tokens if token.token_type is not TokenType.STRING)
-    possible_units = dict.fromkeys(_find_units(parsed_expr, words, input_names) for parsed_expr in parsed_exprs)
-    problems = tuple(
-        next((problem for problem in problems_of_dialects if problem is not None), None)
-        for problems_of_dialects in (
-            tuple(_find_problem_with_name(parsed_expr, words, units, input_names) for parsed_expr in parsed_exprs)
-            # If there is a problem, it's most likely not about a unit.
-            for units in sorted(possible_units, key=len, reverse=True)
-        )
-    )
-    return None if None in problems else problems[0]
+    units = max((_find_units(parsed_expr, words, input_names) for parsed_expr in parsed_exprs), key=len)
+    problems = (_find_problem_with_name(parsed_expr, words, units, input_names) for parsed_expr in parsed_exprs)
+    return next((problem for problem in problems if problem is not None), None)
 
 
 def _find_units(parsed_expr: exp.Expression, words: FrozenSet[str], input_names: Sequence[str]) -> FrozenSet[str]:

@@ -286,6 +286,8 @@ _INPUT_NAMES = ("is_gift", "status", "n")
         "DATEDIFF(dd, n, status)",
         "DATEADD(month, 1, status)",
         "LAST_DAY(status, MONTH)",
+        # A text is fine, also if SQLGlot doesn't know the unit.
+        "DATE_TRUNC('fiscal_year', status)",
         # SQLGlot reads `WEEK` as a week from Sunday for BigQuery.
         "DATE_TRUNC(status, WEEK)",
         "DATE_TRUNC(status, WEEK(MONDAY))",
