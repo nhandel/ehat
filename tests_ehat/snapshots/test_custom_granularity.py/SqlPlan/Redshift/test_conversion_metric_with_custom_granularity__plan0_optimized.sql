@@ -46,7 +46,7 @@ WITH fct_visits_rows AS (
       DATE_TRUNC('day', ds) AS metric_time__day
       , user_id AS "user"
       , 1 AS __buys
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
     ON fct_visits_with_mf_time_spine."user" = fct_buys_rows."user"
@@ -66,13 +66,13 @@ WITH fct_visits_rows AS (
 
 , visits_and_buys_by_alien_day AS (
   SELECT
-    COALESCE(visits_by_alien_day.metric_time__alien_day, buys_by_alien_day.metric_time__alien_day) AS metric_time__alien_day
+    metric_time__alien_day
     , MAX(visits_by_alien_day.__visits) AS __visits
     , MAX(buys_by_alien_day.__buys) AS __buys
   FROM visits_by_alien_day
   FULL OUTER JOIN buys_by_alien_day
-    ON visits_by_alien_day.metric_time__alien_day = buys_by_alien_day.metric_time__alien_day
-  GROUP BY COALESCE(visits_by_alien_day.metric_time__alien_day, buys_by_alien_day.metric_time__alien_day)
+    USING (metric_time__alien_day)
+  GROUP BY metric_time__alien_day
 )
 
 SELECT

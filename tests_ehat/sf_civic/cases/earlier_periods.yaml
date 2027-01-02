@@ -40,6 +40,17 @@
     cause: v2_refuses
     about: "v2 wants every dimension in the metric's window in the query's grouping."
 
+- name: previous_year
+  about: "January has 130 passengers, and 100 a year earlier. The year before February has none. The one before November has 80, but November itself has none."
+  metrics: [sfo_passengers, sfo_passengers_yoy_change]
+  group_by: [metric_time__month]
+  time_range: [2025-10-01, 2026-03-31]
+  columns: [metric_time__month, sfo_passengers, sfo_passengers_yoy_change]
+  rows:
+    - [2025-11-01, null, null]
+    - [2026-01-01, 130, 30]
+    - [2026-02-01, 50, null]
+
 - name: previous_fiscal_quarter
   about: "A shift by a custom calendar period. The December permit moves to the January quarter."
   metrics: [permits_filed, permits_filed_prev_fiscal_quarter]

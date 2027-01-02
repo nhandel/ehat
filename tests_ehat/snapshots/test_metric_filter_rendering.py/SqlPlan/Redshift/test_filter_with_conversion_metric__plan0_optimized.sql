@@ -2,16 +2,7 @@ test_name: test_filter_with_conversion_metric
 test_filename: test_metric_filter_rendering.py
 sql_engine: Redshift
 ---
-WITH fct_visits_rows AS (
-  -- Read Elements From Semantic Model 'visits_source'
-  SELECT
-    DATE_TRUNC('day', ds) AS metric_time__day
-    , user_id AS "user"
-    , 1 AS __visits
-  FROM ***************************.fct_visits
-)
-
-, dim_listings_latest_rows AS (
+WITH dim_listings_latest_rows AS (
   -- Read Elements From Semantic Model 'listings_latest'
   SELECT
     user_id AS "user"
@@ -20,34 +11,35 @@ WITH fct_visits_rows AS (
 )
 
 , visits_by_user AS (
+  -- Read Elements From Semantic Model 'visits_source'
   SELECT
-    fct_visits_rows."user"
-    , SUM(__visits) AS __visits
-  FROM fct_visits_rows
-  GROUP BY fct_visits_rows."user"
+    user_id AS "user"
+    , SUM(1) AS __visits
+  FROM ***************************.fct_visits
+  GROUP BY user_id
 )
 
 , fct_buys_with_fct_visits AS (
   -- Number the base events of each conversion, starting with the latest one
   SELECT
-    fct_visits_rows."user"
+    fct_visits.user_id AS "user"
     , fct_buys_rows.__buys
     , ROW_NUMBER() OVER (
       PARTITION BY fct_buys_rows.mf_internal_uuid
-      ORDER BY fct_visits_rows.metric_time__day DESC
+      ORDER BY DATE_TRUNC('day', fct_visits.ds) DESC
     ) AS mf_internal_uuid__row_number
-  FROM fct_visits_rows
+  FROM ***************************.fct_visits
   INNER JOIN (
     -- Read Elements From Semantic Model 'buys_source'
     SELECT
       DATE_TRUNC('day', ds) AS metric_time__day
       , user_id AS "user"
       , 1 AS __buys
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
-    ON fct_visits_rows."user" = fct_buys_rows."user"
-      AND fct_visits_rows.metric_time__day <= fct_buys_rows.metric_time__day
+    ON fct_visits.user_id = fct_buys_rows."user"
+      AND DATE_TRUNC('day', fct_visits.ds) <= fct_buys_rows.metric_time__day
 )
 
 , buys_by_user AS (
@@ -62,13 +54,13 @@ WITH fct_visits_rows AS (
 
 , visits_and_buys_by_user AS (
   SELECT
-    COALESCE(visits_by_user."user", buys_by_user."user") AS "user"
+    "user"
     , MAX(visits_by_user.__visits) AS __visits
     , MAX(buys_by_user.__buys) AS __buys
   FROM visits_by_user
   FULL OUTER JOIN buys_by_user
-    ON visits_by_user."user" = buys_by_user."user"
-  GROUP BY COALESCE(visits_by_user."user", buys_by_user."user")
+    USING ("user")
+  GROUP BY "user"
 )
 
 SELECT

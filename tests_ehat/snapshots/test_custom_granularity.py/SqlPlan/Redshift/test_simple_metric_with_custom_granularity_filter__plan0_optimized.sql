@@ -13,6 +13,6 @@ FROM (
     , DATE_TRUNC('day', ds) AS ds__day
   FROM ***************************.fct_bookings
 ) fct_bookings_rows
-LEFT OUTER JOIN ***************************.mf_time_spine
+INNER JOIN ***************************.mf_time_spine
   ON fct_bookings_rows.ds__day = mf_time_spine.ds
 WHERE mf_time_spine.alien_day = '2020-01-01'

@@ -22,6 +22,7 @@ from ehat.data_table.column_types import InputCellValue
 from ehat.data_table.ehat_table import EhatDataTable
 from ehat.dataset.convert_semantic_model import SemanticModelToDataSetConverter
 from ehat.protocols.sql_client import SqlEngine
+from ehat.protocols.sql_engine_features import SqlEngineFeatures
 from ehat.sql.render.big_query import BigQuerySqlPlanRenderer
 from ehat.sql.render.clickhouse import ClickHouseSqlPlanRenderer
 from ehat.sql.render.databricks import DatabricksSqlPlanRenderer
@@ -34,7 +35,7 @@ from ehat.sql.sql_plan import SqlPlan
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
 from ehat_semantic_interfaces.parsing.dir_to_model import parse_yaml_files_to_validation_ready_semantic_manifest
 from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
-from ehat_semantic_interfaces.references import SemanticModelReference
+from ehat_semantic_interfaces.references import SemanticModelElementReference
 from ehat_semantic_interfaces.validations.semantic_manifest_validator import SemanticManifestValidator
 from tests_ehat.fixtures.sql_clients.ddl_sql_client import SqlClientWithDDLMethods
 
@@ -119,8 +120,10 @@ semantic_model:
   entities:
     - {name: customer, type: primary, expr: customer_id}
     - {name: customer, role: referrer, type: foreign, expr: referrer_id}
+  measures:
+    - {name: referrals, agg: count}
   dimensions:
-    - {name: number_of_referrals, type: categorical, aggregation: {per: referrer, agg: count}}
+    - {name: number_of_referrals, type: categorical, measure: referrals, entity: referrer}
 ---
 semantic_model:
   name: orders
@@ -132,18 +135,22 @@ semantic_model:
     - {name: customer, type: foreign, expr: customer_id}
     # Not a column.
     - {name: customer, role: payer, type: foreign, expr: 0 + payer_id}
+  measures:
+    - {name: first_ordered, agg: min, expr: ordered_at}
+    - {name: paid_amount, agg: sum, expr: amount}
+    - {name: last_amount, agg: max_by, expr: amount, agg_params: {order_by: ordered_at}}
   dimensions:
     - {name: ordered_at, type: time, type_params: {time_granularity: day}}
     - name: first_order_at
       type: time
       type_params: {time_granularity: day}
-      expr: ordered_at
-      aggregation: {per: Customer, agg: min}
-    - {name: amount_paid, type: categorical, expr: amount, aggregation: {per: payer, agg: sum}}
+      measure: first_ordered
+      entity: Customer
+    - {name: amount_paid, type: categorical, measure: paid_amount, entity: payer}
     - name: last_paid_amount
       type: categorical
-      expr: amount
-      aggregation: {per: payer, agg: max_by, order_by: ordered_at}
+      measure: last_amount
+      entity: payer
 ---
 semantic_model:
   name: tags
@@ -151,19 +158,40 @@ semantic_model:
   entities:
     - {name: tag, type: primary, expr: tag_id}
     - {name: order, type: foreign, expr: order_id}
+  measures:
+    - {name: gift_tags, agg: any, expr: "tag_name = 'gift'"}
+    - {name: light_tags, agg: any, expr: weight = 1 OR weight = 4, where: tag_name = 'gift' OR tag_name = 'sale'}
+    - {name: all_tags, agg: count}
+    # NULL for the tags without a name.
+    - {name: gift_count, agg: count, where: tag_name = 'gift'}
+    - {name: named_tags, agg: count, expr: tag_name}
+    - {name: tag_names, agg: count_distinct, expr: tag_name}
+    # The name is the column by default.
+    - {name: weight, agg: sum}
+    - {name: min_weight, agg: min, expr: weight}
+    - {name: max_weight, agg: max, expr: weight * 2}
+    - {name: mean_weight, agg: average, expr: weight}
+    - {name: middle_weight, agg: median, expr: weight}
+    - {name: upper_weight, agg: percentile, expr: weight, where: tag_id > 0 OR tag_id < 0, agg_params: {percentile: 0.9}}
   dimensions:
-    - {name: is_gift, type: categorical, expr: "tag_name = 'gift'", aggregation: {per: order, agg: any}}
+    - {name: is_gift, type: categorical, measure: gift_tags, entity: order}
     - name: has_light_tag
       type: categorical
-      expr: weight = 1 OR weight = 4
-      aggregation: {per: order, agg: any, where: tag_name = 'gift' OR tag_name = 'sale'}
-    - {name: number_of_tags, type: categorical, aggregation: {per: order, agg: count}}
-    # NULL for the tags without a name.
-    - {name: number_of_gifts, type: categorical, aggregation: {per: order, agg: count, where: tag_name = 'gift'}}
-    - {name: number_of_names, type: categorical, expr: tag_name, aggregation: {per: order, agg: count_distinct}}
-    - {name: weight, type: categorical, aggregation: {per: order, agg: sum}}
-    - {name: lowest_weight, type: categorical, expr: weight, aggregation: {per: order, agg: min}}
-    - {name: highest_weight, type: categorical, expr: weight * 2, aggregation: {per: order, agg: max}}
+      measure: light_tags
+      entity: order
+    - {name: number_of_tags, type: categorical, measure: all_tags, entity: order}
+    - {name: number_of_gifts, type: categorical, measure: gift_count, entity: order}
+    - {name: number_of_named_tags, type: categorical, measure: named_tags, entity: order}
+    - {name: number_of_names, type: categorical, measure: tag_names, entity: order}
+    - {name: total_weight, type: categorical, measure: weight, entity: order}
+    - {name: lowest_weight, type: categorical, measure: min_weight, entity: order}
+    - {name: highest_weight, type: categorical, measure: max_weight, entity: order}
+    - {name: average_weight, type: categorical, measure: mean_weight, entity: order}
+    - {name: median_weight, type: categorical, measure: middle_weight, entity: order}
+    - name: p90_weight
+      type: categorical
+      measure: upper_weight
+      entity: order
 ---
 semantic_model:
   name: shipments
@@ -171,26 +199,30 @@ semantic_model:
   entities:
     - {name: shipment, type: primary, expr: shipment_id}
     - {name: order, type: foreign, expr: order_id}
+  measures:
+    - {name: last_status, agg: max_by, expr: status, agg_params: {order_by: shipped_at}}
+    - {name: earliest_status, agg: min_by, expr: status, agg_params: {order_by: shipped_at}}
+    # The `OR` has to stay together.
+    - {name: last_known_shipment, agg: max_by, expr: shipment_id, where: status = 'delivered' OR status = 'lost', agg_params: {order_by: shipped_at}}
+    - {name: last_delivered, agg: max_by, expr: shipped_at, where: status = 'delivered', agg_params: {order_by: shipped_at}}
   dimensions:
     - name: latest_status
       type: categorical
-      expr: status
-      aggregation: {per: order, agg: max_by, order_by: shipped_at}
+      measure: last_status
+      entity: order
     - name: first_status
       type: categorical
-      expr: status
-      aggregation: {per: order, agg: min_by, order_by: shipped_at}
-    # The `OR` has to stay together.
+      measure: earliest_status
+      entity: order
     - name: latest_known_shipment
       type: categorical
-      expr: shipment_id
-      aggregation:
-        {per: order, agg: max_by, order_by: shipped_at, where: status = 'delivered' OR status = 'lost'}
+      measure: last_known_shipment
+      entity: order
     - name: delivered_at
       type: time
       type_params: {time_granularity: day}
-      expr: shipped_at
-      aggregation: {per: order, agg: max_by, order_by: shipped_at, where: status = 'delivered'}
+      measure: last_delivered
+      entity: order
 ---
 semantic_model:
   name: items
@@ -199,9 +231,12 @@ semantic_model:
     - {name: item, type: primary, expr: item_id}
     - {name: order, type: foreign, expr: order_id}
     - {name: product, type: foreign, expr: product_id}
+  measures:
+    - {name: order_items, agg: count}
+    - {name: sales, agg: count}
   dimensions:
-    - {name: number_of_items, type: categorical, aggregation: {per: order, agg: count}}
-    - {name: number_sold, type: categorical, aggregation: {per: product, agg: count}}
+    - {name: number_of_items, type: categorical, measure: order_items, entity: order}
+    - {name: number_sold, type: categorical, measure: sales, entity: product}
 ---
 semantic_model:
   name: products
@@ -257,6 +292,13 @@ _CASES: Sequence[tuple[str, str, Mapping[int, object], str]] = (
             "tag_name = 'gift'",
         ),
     ),
+    # Order 3 only has a tag without a name.
+    (
+        "tags",
+        "number_of_named_tags",
+        {1: 3, 2: 1, 3: 0, 5: 1},
+        _per_order("tags", "SELECT COUNT(t.tag_name) FROM tags t WHERE t.order_id = r.order_id"),
+    ),
     (
         "tags",
         "number_of_names",
@@ -265,7 +307,7 @@ _CASES: Sequence[tuple[str, str, Mapping[int, object], str]] = (
     ),
     (
         "tags",
-        "weight",
+        "total_weight",
         {1: 3, 2: 4, 3: None, 5: 96},
         _per_order("tags", "SELECT SUM(t.weight) FROM tags t WHERE t.order_id = r.order_id"),
     ),
@@ -380,14 +422,18 @@ def _load_manifest(schema: str) -> PydanticSemanticManifest:
 
 
 def _render(
-    manifest: PydanticSemanticManifest, semantic_model_name: str, dimension_name: str, renderer: SqlPlanRenderer
+    manifest: PydanticSemanticManifest,
+    semantic_model_name: str,
+    dimension_name: str,
+    renderer: SqlPlanRenderer,
+    engine_features: SqlEngineFeatures = SqlEngineFeatures(),
 ) -> str:
     manifest_lookup = SemanticManifestLookup(manifest)
-    semantic_model = manifest_lookup.semantic_model_lookup.get_by_reference(SemanticModelReference(semantic_model_name))
-    assert semantic_model is not None
-    (dimension,) = (dimension for dimension in semantic_model.dimensions if dimension.name == dimension_name)
-    converter = SemanticModelToDataSetConverter(DunderColumnAssociationResolver(), manifest_lookup)
-    node = converter.select_value_for_each_entity(semantic_model, dimension)
+    element = SemanticModelElementReference(semantic_model_name, dimension_name)
+    aggregated_dimension = manifest_lookup.aggregated_dimension_lookup.find_for_element(element)
+    assert aggregated_dimension is not None
+    converter = SemanticModelToDataSetConverter(DunderColumnAssociationResolver(), manifest_lookup, engine_features)
+    node = converter.select_value_for_each_entity(aggregated_dimension)
     return renderer.render_sql_plan(SqlPlan(render_node=node)).sql
 
 
@@ -488,3 +534,74 @@ def test_sql_for_each_engine(renderer: SqlPlanRenderer) -> None:
     sql = " ".join(_render(_load_manifest("shop"), "tags", "is_gift", renderer).split())
     if "MAX(CASE WHEN tag_name = 'gift' THEN 1 ELSE 0 END)" not in sql:
         pytest.fail(f"Expected the condition as a number in {sql}")
+
+
+@pytest.mark.parametrize(
+    "engine, renderer, average, percentile",
+    (
+        (
+            SqlEngine.BIGQUERY,
+            BigQuerySqlPlanRenderer(),
+            "AVG({})",
+            "PERCENTILE_CONT(CAST({} AS FLOAT64), {}) OVER (PARTITION BY order_id)",
+        ),
+        (
+            SqlEngine.CLICKHOUSE,
+            ClickHouseSqlPlanRenderer(),
+            "AVG({})",
+            "quantileExactInclusive({1})(toFloat64({0}))",
+        ),
+        (
+            SqlEngine.DATABRICKS,
+            DatabricksSqlPlanRenderer(),
+            "AVG({})",
+            "PERCENTILE_CONT({1}) WITHIN GROUP (ORDER BY CAST({0} AS DOUBLE))",
+        ),
+        (
+            SqlEngine.DUCKDB,
+            DuckDbSqlPlanRenderer(),
+            "AVG({})",
+            "PERCENTILE_CONT({1}) WITHIN GROUP (ORDER BY CAST({0} AS DOUBLE))",
+        ),
+        (
+            SqlEngine.POSTGRES,
+            PostgresSQLSqlPlanRenderer(),
+            "AVG({})",
+            "PERCENTILE_CONT({1}) WITHIN GROUP (ORDER BY CAST({0} AS DOUBLE PRECISION))",
+        ),
+        # Otherwise the average of the whole numbers 1 and 2 is 1.
+        (
+            SqlEngine.REDSHIFT,
+            RedshiftSqlPlanRenderer(),
+            "AVG(CAST({} AS DOUBLE PRECISION))",
+            "PERCENTILE_CONT({1}) WITHIN GROUP (ORDER BY CAST({0} AS DOUBLE PRECISION))",
+        ),
+        (
+            SqlEngine.SNOWFLAKE,
+            SnowflakeSqlPlanRenderer(),
+            "AVG({})",
+            "PERCENTILE_CONT({1}) WITHIN GROUP (ORDER BY CAST({0} AS DOUBLE))",
+        ),
+    ),
+    ids=[engine.name for engine in sorted(SqlEngine, key=lambda engine: engine.name)],
+)
+@pytest.mark.duckdb_only
+def test_average_and_percentile_for_each_engine(
+    engine: SqlEngine, renderer: SqlPlanRenderer, average: str, percentile: str
+) -> None:
+    """These keep decimals, and a percentile is exact."""
+    manifest = _load_manifest("shop")
+    for name, value_sql in (
+        ("average_weight", average.format("weight")),
+        ("median_weight", percentile.format("weight", 0.5)),
+        ("p90_weight", percentile.format("weight", 0.9)),
+    ):
+        sql = " ".join(
+            re.sub(r"tags_src_\d+\.", "", _render(manifest, "tags", name, renderer, engine.features)).split()
+        )
+        if f"{value_sql} AS ehat__value_{name}" not in sql.replace("( ", "(").replace(" )", ")"):
+            pytest.fail(f"Expected {value_sql} in {sql}")
+        # A window function returns a value for each row, so the same ones have to be dropped.
+        is_window = " OVER " in value_sql
+        if ("SELECT DISTINCT" in sql, "GROUP BY" in sql) != (is_window, not is_window):
+            pytest.fail(f"Expected one row for each order from {sql}")

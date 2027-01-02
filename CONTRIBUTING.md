@@ -26,12 +26,13 @@ Some tests compare their output with a saved snapshot. If a change to a snapshot
 `--overwrite-snapshots` and check the difference. Don't edit snapshots by hand. SQL engines have separate snapshots, and
 `make regenerate-test-snapshots ENGINE=<engine>` updates one engine.
 
-Pull requests aren't tested on BigQuery and Snowflake, because those cost money. `main` is tested on BigQuery each day and
-on Snowflake each week. Maintainers can also start a run: open "BigQuery and Snowflake Tests" in the Actions tab, select
-"Run workflow" on `main`, and choose all or some of the tests. BigQuery has a limit of about one run of all tests per day.
+Pull requests aren't tested on BigQuery, Snowflake and Redshift, because those cost money. `main` is tested on BigQuery
+each day, and on Snowflake and Redshift each week. Maintainers can also start a run: open "BigQuery, Snowflake and
+Redshift Tests" in the Actions tab, select "Run workflow" on `main`, and choose all or some of the tests. BigQuery has a
+limit of about one run of all tests per day.
 
-To run them with your own account, set `EHAT_SQL_ENGINE_PASSWORD` to the JSON key of a service account for BigQuery, or to
-the Base64 text of an unencrypted private key for Snowflake.
+To run them with your own account, set `EHAT_SQL_ENGINE_PASSWORD` to the JSON key of a service account for BigQuery, to
+the Base64 text of an unencrypted private key for Snowflake, or to the password of the database user for Redshift.
 
 The query tests in [tests_ehat/integration/test_cases](tests_ehat/integration/test_cases/) compare the result of a query
 with the result of handwritten SQL on the same [test data](tests_ehat/fixtures/source_table_snapshots/).

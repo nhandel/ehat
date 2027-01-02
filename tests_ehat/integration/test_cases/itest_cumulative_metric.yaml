@@ -468,7 +468,7 @@ integration_test:
       SELECT
         revenue_instance__ds__month
         , metric_time__week
-        , AVG(trailing_2_months_revenue) OVER (
+        , AVG(CAST(trailing_2_months_revenue AS {{ double_data_type_name }})) OVER (
           PARTITION BY revenue_instance__ds__month, metric_time__week
           ORDER BY metric_time__day
           ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
@@ -563,7 +563,7 @@ integration_test:
         SELECT
           metric_time__month
           , metric_time__year
-          , AVG(t2mr) OVER (
+          , AVG(CAST(t2mr AS {{ double_data_type_name }})) OVER (
             PARTITION BY metric_time__month, metric_time__year
             ORDER BY metric_time__day
             ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING

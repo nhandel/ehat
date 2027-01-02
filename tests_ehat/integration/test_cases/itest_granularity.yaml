@@ -356,7 +356,7 @@ integration_test:
     FROM (
       SELECT
         metric_time__alien_day
-        , AVG(txn_revenue) OVER (PARTITION BY metric_time__alien_day) AS trailing_2_months_revenue
+        , AVG(CAST(txn_revenue AS {{ double_data_type_name }})) OVER (PARTITION BY metric_time__alien_day) AS trailing_2_months_revenue
       FROM (
         SELECT
           ts2.alien_day AS metric_time__alien_day

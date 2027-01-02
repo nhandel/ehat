@@ -153,8 +153,8 @@ class _Planner:
     def check_query_without_metrics(self, query_spec: EhatQuerySpec, sql_engine: SqlEngine) -> None:
         """Raise an error for a query that only works with a metric.
 
-        That's for dimensions with an `aggregation` and top-level dimensions. e.g. for `order__is_gift`, there has to be a table
-        with the orders to list. The query parser doesn't check this. For other queries, this does nothing.
+        That's for dimensions with a `measure` and top-level dimensions. e.g. for `order__is_gift`, there has to be a table with
+        the orders to list. The query parser doesn't check this. For other queries, this does nothing.
         """
         if query_spec.metric_specs:
             return
@@ -179,7 +179,7 @@ class _Planner:
     def collection_models(self, query_spec: EhatQuerySpec) -> Set[str]:
         """Return the names of the models that are read to find the rows of an `EXISTS` or `EACH`.
 
-        Models for dimensions with an `aggregation` are only included if such a row has them. Otherwise, they're in the plan.
+        Models for dimensions with a `measure` are only included if such a row has them. Otherwise, they're in the plan.
         """
         matches = (
             *(resolution.match for resolution in query_spec.filter_spec_resolution_lookup.exists_resolutions),
@@ -290,7 +290,7 @@ class EhatCompiler:
         for model in models:
             model_links = {link.element_name for link in SemanticModelHelper.entity_links_for_local_elements(model)}
             for dimension in model.dimensions:
-                if dimension.aggregation is None:
+                if dimension.measure is None:
                     links = model_links.union(*(entity_to_roles.get(link, ()) for link in model_links))
                 else:
                     element = SemanticModelElementReference(model.name, dimension.name)
@@ -642,7 +642,7 @@ class EhatCompiler:
             time_columns.setdefault(SqlTable.from_node_relation(model.node_relation).sql, set()).update(
                 dimension.expr or dimension.name
                 for dimension in model.dimensions
-                if dimension.type is DimensionType.TIME and dimension.aggregation is None
+                if dimension.type is DimensionType.TIME and dimension.measure is None
             )
         fact_relations = {
             SqlTable.from_node_relation(model.node_relation).sql for model in (mapper.fact_models if mapper else ())

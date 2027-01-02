@@ -5,6 +5,9 @@
             "$id": "aggregation_type_params_schema",
             "additionalProperties": false,
             "properties": {
+                "order_by": {
+                    "type": "string"
+                },
                 "percentile": {
                     "type": "number"
                 },
@@ -119,46 +122,6 @@
             ],
             "type": "object"
         },
-        "dimension_aggregation_schema": {
-            "$id": "dimension_aggregation_schema",
-            "additionalProperties": false,
-            "properties": {
-                "agg": {
-                    "enum": [
-                        "ANY",
-                        "COUNT",
-                        "COUNT_DISTINCT",
-                        "SUM",
-                        "MIN",
-                        "MAX",
-                        "MIN_BY",
-                        "MAX_BY",
-                        "any",
-                        "count",
-                        "count_distinct",
-                        "sum",
-                        "min",
-                        "max",
-                        "min_by",
-                        "max_by"
-                    ]
-                },
-                "order_by": {
-                    "type": "string"
-                },
-                "per": {
-                    "type": "string"
-                },
-                "where": {
-                    "type": "string"
-                }
-            },
-            "required": [
-                "per",
-                "agg"
-            ],
-            "type": "object"
-        },
         "dimension_config_schema": {
             "$id": "dimension_config_schema",
             "additionalProperties": false,
@@ -188,9 +151,6 @@
                 }
             ],
             "properties": {
-                "aggregation": {
-                    "$ref": "#/definitions/dimension_aggregation_schema"
-                },
                 "config": {
                     "$ref": "#/definitions/dimension_config_schema"
                 },
@@ -211,6 +171,9 @@
                 "description": {
                     "type": "string"
                 },
+                "entity": {
+                    "type": "string"
+                },
                 "expr": {
                     "type": [
                         "string",
@@ -221,6 +184,9 @@
                     "type": "boolean"
                 },
                 "label": {
+                    "type": "string"
+                },
+                "measure": {
                     "type": "string"
                 },
                 "name": {
@@ -448,6 +414,9 @@
                         "COUNT",
                         "PERCENTILE",
                         "MEDIAN",
+                        "ANY",
+                        "MIN_BY",
+                        "MAX_BY",
                         "sum",
                         "min",
                         "max",
@@ -456,7 +425,10 @@
                         "sum_boolean",
                         "count",
                         "percentile",
-                        "median"
+                        "median",
+                        "any",
+                        "min_by",
+                        "max_by"
                     ]
                 },
                 "agg_params": {
@@ -494,6 +466,9 @@
                 },
                 "non_additive_dimension": {
                     "$ref": "#/definitions/non_additive_dimension_schema"
+                },
+                "where": {
+                    "type": "string"
                 }
             },
             "required": [
@@ -517,6 +492,9 @@
                         "COUNT",
                         "PERCENTILE",
                         "MEDIAN",
+                        "ANY",
+                        "MIN_BY",
+                        "MAX_BY",
                         "sum",
                         "min",
                         "max",
@@ -525,7 +503,10 @@
                         "sum_boolean",
                         "count",
                         "percentile",
-                        "median"
+                        "median",
+                        "any",
+                        "min_by",
+                        "max_by"
                     ]
                 },
                 "agg_params": {

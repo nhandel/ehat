@@ -4,26 +4,16 @@ docstring:
   Tests a query with a simple metric in the query-level where filter.
 sql_engine: Redshift
 ---
-WITH fct_bookings_rows AS (
+SELECT
+  COUNT(DISTINCT fct_bookings.guest_id) AS bookers
+FROM ***************************.fct_bookings
+LEFT OUTER JOIN (
   -- Read Elements From Semantic Model 'bookings_source'
   SELECT
     guest_id AS guest
-    , booking_value AS __booking_value
-    , guest_id AS __bookers
+    , SUM(booking_value) AS guest__booking_value
   FROM ***************************.fct_bookings
-)
-
-, booking_value_by_guest AS (
-  SELECT
-    guest
-    , SUM(__booking_value) AS guest__booking_value
-  FROM fct_bookings_rows
-  GROUP BY guest
-)
-
-SELECT
-  COUNT(DISTINCT fct_bookings_rows.__bookers) AS bookers
-FROM fct_bookings_rows
-LEFT OUTER JOIN booking_value_by_guest
-  ON fct_bookings_rows.guest = booking_value_by_guest.guest
-WHERE COALESCE(booking_value_by_guest.guest__booking_value, CASE WHEN fct_bookings_rows.guest IS NULL THEN NULL ELSE 0 END) > 1.00
+  GROUP BY guest_id
+) booking_value_by_guest
+  ON fct_bookings.guest_id = booking_value_by_guest.guest
+WHERE COALESCE(booking_value_by_guest.guest__booking_value, CASE WHEN fct_bookings.guest_id IS NULL THEN NULL ELSE 0 END) > 1.00

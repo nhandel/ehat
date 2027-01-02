@@ -74,9 +74,10 @@ semantic_model:
   entities:
     - {name: tag, type: primary, expr: tag_id}
     - {name: order, type: foreign, expr: order_id}
+  measures: [{name: gift_tags, agg: any, expr: tag_name = 'gift'}]
   dimensions:
     - {name: tag_name, type: categorical}
-    - {name: is_gift, type: categorical, expr: tag_name = 'gift', aggregation: {per: order, agg: any}}
+    - {name: is_gift, type: categorical, measure: gift_tags, entity: order}
 ---
 metric:
   name: order_count
@@ -200,7 +201,7 @@ def test_unused_input() -> None:
     (
         ("  entity: order\n", ""),
         ("  dimensions: [is_gift, status]\n", ""),
-        ("  type: categorical\n", "  type: categorical\n  aggregation: {per: order, agg: any}\n"),
+        ("  type: categorical\n", "  type: categorical\n  measure: gift_tags\n"),
         # There are no aliases.
         ("[is_gift, status]", "[{name: is_gift, alias: gift}, status]"),
     ),

@@ -161,7 +161,7 @@ semantic_models:
     expr: case when is_sfo_airport_trip = 1 then trip_count end
   - name: bart_active_pairs_distinct
     agg: count_distinct
-    expr: concat(origin_station, '|', destination_station)
+    expr: origin_station || '|' || destination_station
 - name: bart_od_trips_hourly
   description: Trips between selected San Francisco BART station pairs at hour grain. Hours are San Francisco exit hours
     stored as UTC instants. Not total BART or station ridership.

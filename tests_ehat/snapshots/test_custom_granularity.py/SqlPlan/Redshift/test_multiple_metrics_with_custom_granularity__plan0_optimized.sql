@@ -39,10 +39,10 @@ WITH fct_bookings_rows AS (
 )
 
 SELECT
-  COALESCE(bookings_by_alien_day.metric_time__alien_day, listings_by_alien_day.metric_time__alien_day) AS metric_time__alien_day
+  metric_time__alien_day
   , MAX(bookings_by_alien_day.bookings) AS bookings
   , MAX(listings_by_alien_day.listings) AS listings
 FROM bookings_by_alien_day
 FULL OUTER JOIN listings_by_alien_day
-  ON bookings_by_alien_day.metric_time__alien_day = listings_by_alien_day.metric_time__alien_day
-GROUP BY COALESCE(bookings_by_alien_day.metric_time__alien_day, listings_by_alien_day.metric_time__alien_day)
+  USING (metric_time__alien_day)
+GROUP BY metric_time__alien_day

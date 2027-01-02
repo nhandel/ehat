@@ -32,17 +32,17 @@ WITH dim_listings_latest_rows AS (
 
 , views_times_booking_value_by_listing AS (
   SELECT
-    COALESCE(booking_value_by_listing.listing, views_by_listing.listing) AS listing
+    listing
     , MAX(booking_value_by_listing.booking_value) * MAX(views_by_listing.views) AS listing__views_times_booking_value
   FROM booking_value_by_listing
   FULL OUTER JOIN views_by_listing
-    ON booking_value_by_listing.listing = views_by_listing.listing
-  GROUP BY COALESCE(booking_value_by_listing.listing, views_by_listing.listing)
+    USING (listing)
+  GROUP BY listing
 )
 
 SELECT
   SUM(dim_listings_latest_rows.__listings) AS listings
 FROM dim_listings_latest_rows
-LEFT OUTER JOIN views_times_booking_value_by_listing
+INNER JOIN views_times_booking_value_by_listing
   ON dim_listings_latest_rows.listing = views_times_booking_value_by_listing.listing
 WHERE views_times_booking_value_by_listing.listing__views_times_booking_value > 1

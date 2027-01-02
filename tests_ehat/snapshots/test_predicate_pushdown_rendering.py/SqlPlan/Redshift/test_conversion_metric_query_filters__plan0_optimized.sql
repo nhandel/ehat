@@ -57,7 +57,7 @@ WITH fct_visits_rows AS (
       DATE_TRUNC('day', ds) AS metric_time__day
       , user_id AS "user"
       , 1 AS __buys
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
     ON fct_visits_with_dim_users_latest."user" = fct_buys_rows."user"
@@ -78,17 +78,14 @@ WITH fct_visits_rows AS (
 
 , visits_and_buys_by_day_and_home_state_latest AS (
   SELECT
-    COALESCE(visits_by_day_and_home_state_latest.metric_time__day, buys_by_day_and_home_state_latest.metric_time__day) AS metric_time__day
-    , COALESCE(visits_by_day_and_home_state_latest.user__home_state_latest, buys_by_day_and_home_state_latest.user__home_state_latest) AS user__home_state_latest
+    metric_time__day
+    , user__home_state_latest
     , MAX(visits_by_day_and_home_state_latest.__visits) AS __visits
     , MAX(buys_by_day_and_home_state_latest.__buys) AS __buys
   FROM visits_by_day_and_home_state_latest
   FULL OUTER JOIN buys_by_day_and_home_state_latest
-    ON visits_by_day_and_home_state_latest.user__home_state_latest = buys_by_day_and_home_state_latest.user__home_state_latest
-      AND visits_by_day_and_home_state_latest.metric_time__day = buys_by_day_and_home_state_latest.metric_time__day
-  GROUP BY
-    COALESCE(visits_by_day_and_home_state_latest.metric_time__day, buys_by_day_and_home_state_latest.metric_time__day)
-    , COALESCE(visits_by_day_and_home_state_latest.user__home_state_latest, buys_by_day_and_home_state_latest.user__home_state_latest)
+    USING (user__home_state_latest, metric_time__day)
+  GROUP BY metric_time__day, user__home_state_latest
 )
 
 SELECT

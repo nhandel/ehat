@@ -1,4 +1,4 @@
-"""Tests that a dimension with an `aggregation` belongs to the entity, and not to a semantic model that has the entity.
+"""Tests that a dimension with a `measure` belongs to the entity, and not to a semantic model that has the entity.
 
 e.g. `is_gift` for each `order` is for any row with the key of an order. It doesn't matter which other tables have orders.
 """
@@ -24,7 +24,6 @@ from ehat.dataflow.dataflow_plan import DataflowPlanNode
 from ehat.engine.ehat_engine import EhatEngine, EhatQueryRequest
 from ehat.engine.models import Dimension
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
-from ehat_semantic_interfaces.protocols.dimension import DimensionAggregation
 from ehat_semantic_interfaces.references import EntityReference
 from ehat_semantic_interfaces.validations.semantic_manifest_validator import SemanticManifestValidator
 from tests_ehat.fixtures.manifest_fixtures import EhatEngineTestFixture
@@ -188,7 +187,8 @@ semantic_model:
   entities:
     - {name: invoice_tag, type: primary, expr: tag_id}
     - {name: invoice, type: foreign, expr: order_id}
-  dimensions: [{name: summary, type: categorical, expr: tag_name, aggregation: {per: invoice, agg: max}}]
+  measures: [{name: last_tag_name, agg: max, expr: tag_name}]
+  dimensions: [{name: summary, type: categorical, measure: last_tag_name, entity: invoice}]
 ---
 semantic_model:
   name: order_notes
@@ -292,9 +292,13 @@ def test_same_name_in_rows(
     )
     status = "    - {name: status, type: categorical}\n"
     other_engine = engine_factory.create(
-        _YAML.replace(_ORDER_ENTITY, _ORDER_AND_INVOICE).replace(
+        _YAML.replace(_ORDER_ENTITY, _ORDER_AND_INVOICE)
+        .replace(
             status,
-            f"{status}    - {{name: summary, type: categorical, expr: status, aggregation: {{per: order, agg: max}}}}\n",
+            f"{status}    - {{name: summary, type: categorical, measure: max_status, entity: order}}\n",
+        )
+        .replace(
+            "    - {name: last_status,", "    - {name: max_status, agg: max, expr: status}\n    - {name: last_status,"
         ),
         invoice_tags_yaml,
     )
@@ -367,7 +371,7 @@ def test_two_orders_in_a_row(
             ("{{ Dimension('order__is_gift') }}",),
             "SELECT order_id FROM orders JOIN order_values USING (order_id) WHERE is_gift",
         ),
-        # The other dimension adds rows, as without a dimension with an `aggregation`.
+        # The other dimension adds rows, as without a dimension with a `measure`.
         (
             ("item__sold_at__day", "order__is_gift"),
             (),
@@ -516,7 +520,7 @@ def test_compiler_without_metrics(yaml_documents: Sequence[str], is_valid: bool)
         result = compiler.inspect_graph(metric_names, ("order__is_gift", "item__sold_at__day"))
         names = {dimension.dim_name for dimension in result.reachable}
         unreachable = {dimension.dim_name: dimension.reason for dimension in result.unreachable}
-        expected_unreachable = {} if is_reachable else {"order__is_gift": "INVALID_QUERY"}
+        expected_unreachable = {} if is_reachable else {"order__is_gift": "MISSING_METRIC"}
         if unreachable != expected_unreachable or "item__sold_at__day" not in names:
             pytest.fail(f"Unexpected result with {metric_names}: {result}")
 
@@ -541,7 +545,7 @@ def test_name_in_error(group_by_names: Sequence[str], expected_item: str | None)
     with pytest.raises(EhatQueryError) as error_info:
         compiler.compile((), group_by_names)
     error = error_info.value
-    if error.code != "INVALID_QUERY" or error.offending_item != expected_item:
+    if error.code != "MISSING_METRIC" or error.offending_item != expected_item:
         pytest.fail(f"Expected {expected_item}, got {error.code} {error.offending_item}")
     if resolved_query.unsupported_reason != error.message:
         pytest.fail(f"Expected {error.message}, got {resolved_query.unsupported_reason}")
@@ -590,7 +594,8 @@ def test_filter_keeps_rows_without_an_order(
 _ONLY_ROLE = (
     _without("customers")
     .replace("    - {name: customer, type: foreign, expr: customer_id}\n", "")
-    .replace("per: customer", "per: payer")
+    .replace("entity: customer}", "entity: payer}")
+    .replace("entity: customer\n", "entity: payer\n")
 )
 
 
@@ -615,7 +620,7 @@ def test_listed_names(
     manifest = _load_manifest(yaml, "shop", is_transformed=False)
     compiler = EhatCompiler(manifest, "duckdb")
     element_names = {
-        dimension.name for model in manifest.semantic_models for dimension in model.dimensions if dimension.aggregation
+        dimension.name for model in manifest.semantic_models for dimension in model.dimensions if dimension.measure
     }
     entity_names = compiler.queryable_names().entity_names | {"customer"}
     possible_names = {f"{entity_name}__{name}" for entity_name in entity_names for name in element_names}
@@ -636,7 +641,7 @@ def test_listed_names(
     name_lists = {
         "queryable_names": possible_names & (queryable_names.dimension_names | time_names),
         "list_dimensions": {
-            dimension.dunder_name for dimension in other_engine.list_dimensions() if dimension.aggregation is not None
+            dimension.dunder_name for dimension in other_engine.list_dimensions() if dimension.measure is not None
         },
         "group_by_exists": {
             name
@@ -680,21 +685,18 @@ def test_each_graph_edge_once() -> None:
 
 
 def test_definition_in_each(engine: EhatEngine) -> None:  # noqa: F811
-    """A listed `EACH(...)` has the whole definition of the dimension, as `expr` is only the value in each row."""
-    name_to_aggregation: dict[str, DimensionAggregation | None] = {}
+    """A listed `EACH(...)` has the measure of the dimension, as there's no `expr`."""
+    name_to_measure: dict[str, str | None] = {}
     for group_by in engine.list_group_bys(["revenue"]):
         match group_by:
             case Dimension(groups_can_overlap=True):
-                name_to_aggregation[group_by.name] = group_by.aggregation
-    (dimension,) = (
-        dimension for dimension in engine.list_dimensions() if dimension.dunder_name == "order__latest_status"
-    )
-    for name, expected_aggregation in (
-        ("EACH(customer__paid_orders.latest_status)", dimension.aggregation),
+                name_to_measure[group_by.name] = group_by.measure.name if group_by.measure else None
+    for name, expected_measure in (
+        ("EACH(customer__paid_orders.latest_status)", "last_status"),
         ("EACH(customer__paid_orders.customer__region)", None),
     ):
-        if name not in name_to_aggregation or name_to_aggregation[name] != expected_aggregation:
-            pytest.fail(f"Expected {name} with {expected_aggregation} in {name_to_aggregation}")
+        if name not in name_to_measure or name_to_measure[name] != expected_measure:
+            pytest.fail(f"Expected {name} with {expected_measure} in {name_to_measure}")
 
 
 def test_fields_of_rows(engine: EhatEngine) -> None:  # noqa: F811

@@ -45,7 +45,7 @@ WITH fct_visits_rows AS (
       DATE_TRUNC('day', ds) AS metric_time__day
       , user_id AS "user"
       , 1 AS __buys
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
     ON fct_visits_with_mf_time_spine."user" = fct_buys_rows."user"

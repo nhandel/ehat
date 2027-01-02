@@ -19,7 +19,7 @@ WITH fct_buys_with_fct_visits AS (
       DATE_TRUNC('day', ds) AS metric_time__day
       , user_id AS "user"
       , 1 AS __buys_fill_nulls_with_0
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
     ON fct_visits.user_id = fct_buys_rows."user"

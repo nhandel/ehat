@@ -9,7 +9,7 @@ SELECT
   , bookings_fill_nulls_with_0_by_day_and_more.booking__is_instant
   , COALESCE(bookings_fill_nulls_with_0_by_day_and_more.__bookings_fill_nulls_with_0, 0) AS bookings_fill_nulls_with_0
 FROM ***************************.mf_time_spine
-LEFT OUTER JOIN (
+INNER JOIN (
   -- Read Elements From Semantic Model 'bookings_source'
   SELECT
     DATE_TRUNC('day', ds) AS metric_time__day

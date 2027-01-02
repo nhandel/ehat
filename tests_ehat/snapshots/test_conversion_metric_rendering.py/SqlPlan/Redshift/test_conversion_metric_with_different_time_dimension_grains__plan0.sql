@@ -287,7 +287,7 @@ FROM (
                   , subq_9.buy__user
                   , subq_9.buy__session_id
                   , subq_9.__buys_month
-                  , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+                  , ROW_NUMBER() OVER () AS mf_internal_uuid
                 FROM (
                   -- Metric Time Dimension 'ds_month'
                   SELECT

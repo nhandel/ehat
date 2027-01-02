@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class AggregatedDimensionJoiner:
-    """Adds dimensions with an `aggregation` to the nodes that have the key of the entity, so that they can be used in joins.
+    """Adds dimensions with a `measure` to the nodes that have the key of the entity, so that they can be used in joins.
 
     e.g. `is_gift` for each `order` is calculated from the tags. It's joined to the `order` of any table, such as items. No
     table with a row for each order is needed, and it doesn't matter if there is one.
@@ -42,7 +42,7 @@ class AggregatedDimensionJoiner:
         self._node_data_set_resolver = node_data_set_resolver
 
     def select_specs(self, linkable_specs: LinkableSpecSet) -> Tuple[LinkableInstanceSpec, ...]:
-        """Return the specs of dimensions with an `aggregation`, e.g. `item__order__is_gift`."""
+        """Return the specs of dimensions with a `measure`, e.g. `item__order__is_gift`."""
         return tuple(
             spec
             for spec in (*linkable_specs.dimension_specs, *linkable_specs.time_dimension_specs)
@@ -76,7 +76,7 @@ class AggregatedDimensionJoiner:
     ) -> Tuple[Sequence[DataflowPlanNode], Sequence[EntitySpec]]:
         """For a query without a metric, return the nodes and a spec for each entity that has one of the dimensions.
 
-        The specs are for dimensions with an `aggregation`, or for top-level dimensions.
+        The specs are for dimensions with a `measure`, or for top-level dimensions.
 
         e.g. for `order__is_gift`, the spec is `order__ehat__row_of_order`. Only the table with a row for each order has it, so the
         query reads that table and lists its orders. The values are added after the joins, see `create_joins`. Before that, it
@@ -171,11 +171,11 @@ class AggregatedDimensionJoiner:
         top_level_dimension = self._top_level_dimension_lookup.find_for_spec(spec)
         if top_level_dimension is not None:
             return top_level_dimension.entity
-        return self._get_aggregated_dimension(spec).entity_name
+        return self._get_aggregated_dimension(spec).entity.name
 
     def _get_aggregated_dimension(self, spec: LinkableInstanceSpec) -> AggregatedDimension:
         aggregated_dimension = self._aggregated_dimension_lookup.find_for_spec(spec)
-        assert aggregated_dimension is not None, f"{spec} isn't for a dimension with an aggregation"
+        assert aggregated_dimension is not None, f"{spec} isn't for a dimension with a measure"
         return aggregated_dimension
 
     def create_no_join_error(self, specs: Sequence[LinkableInstanceSpec]) -> MissingMetricError:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from ehat_semantic_interfaces.protocols.dimension import (  # noqa:F401
     Dimension,
-    DimensionAggregation,
     DimensionTypeParams,
     DimensionValidityParams,
 )

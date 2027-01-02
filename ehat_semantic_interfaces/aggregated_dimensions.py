@@ -1,4 +1,4 @@
-"""Helpers for dimensions with an `aggregation`, which are calculated from many rows. See `DimensionAggregation`."""
+"""Helpers for dimensions with a `measure`, which are calculated from many rows."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from ehat_semantic_interfaces.protocols import Dimension, Entity, SemanticModel
+from ehat_semantic_interfaces.protocols import Dimension, Entity, Measure, SemanticModel
 from ehat_semantic_interfaces.type_enums import EntityType
 
 logger = logging.getLogger(__name__)
@@ -15,26 +15,30 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class AggregatedDimension:
-    """A dimension with an `aggregation`, e.g. `is_gift` for each `order`, which is calculated from the tags.
+    """A dimension with a `measure`, e.g. `is_gift` for each `order`, which is calculated from the tags.
 
     It belongs to the entity and not to a semantic model, so it can be used in every table that has the key of an order.
     """
 
-    # The `name` of the entity, e.g. `customer` if the rows are linked to one with the role `buyer`.
-    entity_name: str
+    # The foreign entity in `semantic_model`. In queries, every entity with the same `name` has the dimension, whatever its role.
+    entity: Entity
     # Has the rows that the value is calculated from.
     semantic_model: SemanticModel
     dimension: Dimension
+    measure: Measure
 
 
 def find_aggregated_dimensions(semantic_models: Sequence[SemanticModel]) -> Tuple[AggregatedDimension, ...]:
-    """Return all dimensions with an `aggregation`. Without a valid `per`, they're left out. See `AggregatedDimensionRule`."""
+    """Return all dimensions with a `measure`. If that or the `entity` isn't valid, they're left out.
+
+    See `AggregatedDimensionRule`.
+    """
     return tuple(
-        AggregatedDimension(entity_name=entity.name, semantic_model=semantic_model, dimension=dimension)
+        AggregatedDimension(entity=entity, semantic_model=semantic_model, dimension=dimension, measure=measure)
         for semantic_model in semantic_models
         for dimension in semantic_model.dimensions
-        if dimension.aggregation is not None
-        and (entity := find_foreign_entity(semantic_model, dimension.aggregation.per)) is not None
+        if (measure := find_measure(semantic_model, dimension.measure)) is not None
+        and (entity := find_foreign_entity(semantic_model, dimension.entity)) is not None
     )
 
 
@@ -52,16 +56,29 @@ def find_dimensions_of_entities(
         if semantic_model.primary_entity is not None:
             entity_names.add(semantic_model.primary_entity)
         for dimension in semantic_model.dimensions:
-            if dimension.aggregation is None:
+            if dimension.measure is None:
                 for entity_name in sorted(entity_names):
                     names_to_dimensions[(entity_name, dimension.name)].append((semantic_model, dimension))
     return names_to_dimensions
 
 
-def find_foreign_entity(semantic_model: SemanticModel, entity_name: str) -> Optional[Entity]:
+def find_measure(semantic_model: SemanticModel, measure_name: Optional[str]) -> Optional[Measure]:
+    """Return the measure of the semantic model with this name. As in other names, the case doesn't matter."""
+    for measure in semantic_model.measures:
+        # The validation also runs before `LowerCaseNamesRule`.
+        if measure_name is not None and measure.name == measure_name.lower():
+            return measure
+    return None
+
+
+def find_foreign_entity(semantic_model: SemanticModel, entity_name: Optional[str]) -> Optional[Entity]:
     """Return the foreign entity with this name in queries, which is the role if it has one."""
     for entity in semantic_model.entities:
-        if entity.type is EntityType.FOREIGN and entity.reference.element_name == entity_name.lower():
+        if (
+            entity_name is not None
+            and entity.type is EntityType.FOREIGN
+            and entity.reference.element_name == entity_name.lower()
+        ):
             return entity
     return None
 

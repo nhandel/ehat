@@ -329,7 +329,7 @@ FROM (
                     , subq_10.__buys_null_filled
                     , subq_10.__buys
                     , subq_10.__buys_fill_nulls_with_0
-                    , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+                    , ROW_NUMBER() OVER () AS mf_internal_uuid
                   FROM (
                     -- Metric Time Dimension 'ds'
                     SELECT

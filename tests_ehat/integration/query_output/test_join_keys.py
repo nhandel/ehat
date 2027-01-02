@@ -32,7 +32,13 @@ from tests_ehat.integration.conftest import IntegrationTestHelpers
 logger = logging.getLogger(__name__)
 
 # The other engines don't say which side the merged key comes from, so they keep `COALESCE`.
-_ENGINES_WITH_USING = (SqlEngine.BIGQUERY, SqlEngine.DATABRICKS, SqlEngine.DUCKDB, SqlEngine.POSTGRES)
+_ENGINES_WITH_USING = (
+    SqlEngine.BIGQUERY,
+    SqlEngine.DATABRICKS,
+    SqlEngine.DUCKDB,
+    SqlEngine.POSTGRES,
+    SqlEngine.REDSHIFT,
+)
 
 
 @pytest.mark.parametrize(

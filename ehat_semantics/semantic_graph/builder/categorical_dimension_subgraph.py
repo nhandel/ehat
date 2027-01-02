@@ -43,7 +43,7 @@ class CategoricalDimensionSubgraphGenerator(SemanticSubgraphGenerator):
         attribute_nodes: list[AttributeNode] = []
 
         for dimension in lookup.semantic_model.dimensions:
-            if dimension.aggregation is not None:
+            if dimension.measure is not None:
                 # It's not a value of the rows, see `AggregatedDimensionSubgraphGenerator`.
                 pass
             elif dimension.type is DimensionType.CATEGORICAL:

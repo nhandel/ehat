@@ -9,34 +9,34 @@ WITH fct_bookings_rows AS (
     , listing_id AS listing
     , 1 AS __bookings
     , booking_value AS __average_booking_value
-    , booking_value AS __booking_value
   FROM ***************************.fct_bookings
 )
 
 , fct_bookings_by_day AS (
   SELECT
     fct_bookings_rows.metric_time__day
-    , AVG(fct_bookings_rows.__average_booking_value) AS average_booking_value
+    , AVG(CAST(fct_bookings_rows.__average_booking_value AS DOUBLE PRECISION)) AS average_booking_value
     , SUM(fct_bookings_rows.__bookings) AS bookings
   FROM fct_bookings_rows
-  LEFT OUTER JOIN ***************************.dim_listings_latest
+  INNER JOIN ***************************.dim_listings_latest
     ON fct_bookings_rows.listing = dim_listings_latest.listing_id
   WHERE dim_listings_latest.is_lux
   GROUP BY fct_bookings_rows.metric_time__day
 )
 
 , booking_value_by_day AS (
+  -- Read Elements From Semantic Model 'bookings_source'
   SELECT
-    metric_time__day
-    , SUM(__booking_value) AS booking_value
-  FROM fct_bookings_rows
-  GROUP BY metric_time__day
+    DATE_TRUNC('day', ds) AS metric_time__day
+    , SUM(booking_value) AS booking_value
+  FROM ***************************.fct_bookings
+  GROUP BY DATE_TRUNC('day', ds)
 )
 
 SELECT
-  COALESCE(fct_bookings_by_day.metric_time__day, booking_value_by_day.metric_time__day) AS metric_time__day
+  metric_time__day
   , MAX(fct_bookings_by_day.average_booking_value) * MAX(fct_bookings_by_day.bookings) / NULLIF(MAX(booking_value_by_day.booking_value), 0) AS lux_booking_value_rate_expr
 FROM fct_bookings_by_day
 FULL OUTER JOIN booking_value_by_day
-  ON fct_bookings_by_day.metric_time__day = booking_value_by_day.metric_time__day
-GROUP BY COALESCE(fct_bookings_by_day.metric_time__day, booking_value_by_day.metric_time__day)
+  USING (metric_time__day)
+GROUP BY metric_time__day

@@ -84,7 +84,7 @@ def _error_for_exception(exception: Exception) -> EhatQueryError:
         case SemanticManifestConfigurationError():
             return EhatQueryError("INVALID_MANIFEST")
         case MissingMetricError():
-            return EhatQueryError("INVALID_QUERY", exception.dimension_name)
+            return EhatQueryError("MISSING_METRIC", exception.dimension_name)
         case _:
             return EhatQueryError("INVALID_QUERY")
 

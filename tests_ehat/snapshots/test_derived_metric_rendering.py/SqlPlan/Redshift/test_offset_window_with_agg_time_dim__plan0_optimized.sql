@@ -21,9 +21,9 @@ WITH bookings_by_day AS (
 )
 
 SELECT
-  COALESCE(bookings_by_day.booking__ds__day, bookings_2_weeks_ago_by_day.booking__ds__day) AS booking__ds__day
+  booking__ds__day
   , MAX(bookings_by_day.__bookings) - MAX(bookings_2_weeks_ago_by_day.bookings_2_weeks_ago) AS bookings_growth_2_weeks
 FROM bookings_by_day
 FULL OUTER JOIN bookings_2_weeks_ago_by_day
-  ON bookings_by_day.booking__ds__day = bookings_2_weeks_ago_by_day.booking__ds__day
-GROUP BY COALESCE(bookings_by_day.booking__ds__day, bookings_2_weeks_ago_by_day.booking__ds__day)
+  USING (booking__ds__day)
+GROUP BY booking__ds__day

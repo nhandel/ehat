@@ -78,12 +78,14 @@ def test_snowflake_url_with_warehouse() -> None:
 
 
 def test_redshift_url() -> None:
-    """Test Redshift URL conversion."""
-    params = SqlEngineConnectionParameterSet.create_from_url("redshift://user@host.redshift.amazonaws.com:5439/dev")
+    """Test Redshift URL conversion. The user of an IAM role has a colon in its name."""
+    params = SqlEngineConnectionParameterSet.create_from_url(
+        "redshift://IAMR%3Arole@host.redshift.amazonaws.com:5439/dev"
+    )
     url = SqlAlchemyUrlBuilder.build_url(params, password="secret", schema="analytics")
 
     assert url.drivername == "ehat_redshift_psycopg2"
-    assert url.username == "user"
+    assert url.username == "IAMR:role"
     assert url.password == "secret"
     assert url.host == "host.redshift.amazonaws.com"
     assert url.port == 5439

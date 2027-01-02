@@ -36,7 +36,7 @@ FROM (
         -- Aggregate Inputs for Simple Metrics
         SELECT
           subq_4.metric_time__day
-          , AVG(subq_4.__average_booking_value) AS __average_booking_value
+          , AVG(CAST(subq_4.__average_booking_value AS DOUBLE PRECISION)) AS __average_booking_value
         FROM (
           -- Select: ['__average_booking_value', 'metric_time__day']
           SELECT

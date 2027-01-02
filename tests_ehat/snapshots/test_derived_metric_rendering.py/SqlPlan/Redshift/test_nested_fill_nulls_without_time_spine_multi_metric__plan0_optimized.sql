@@ -21,10 +21,10 @@ WITH nested_fill_nulls_without_time_spine_by_day AS (
 )
 
 SELECT
-  COALESCE(nested_fill_nulls_without_time_spine_by_day.metric_time__day, listings_by_day.metric_time__day) AS metric_time__day
+  metric_time__day
   , MAX(nested_fill_nulls_without_time_spine_by_day.nested_fill_nulls_without_time_spine) AS nested_fill_nulls_without_time_spine
   , MAX(listings_by_day.listings) AS listings
 FROM nested_fill_nulls_without_time_spine_by_day
 FULL OUTER JOIN listings_by_day
-  ON nested_fill_nulls_without_time_spine_by_day.metric_time__day = listings_by_day.metric_time__day
-GROUP BY COALESCE(nested_fill_nulls_without_time_spine_by_day.metric_time__day, listings_by_day.metric_time__day)
+  USING (metric_time__day)
+GROUP BY metric_time__day

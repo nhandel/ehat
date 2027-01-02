@@ -12,7 +12,7 @@ FROM (
   -- Window Function for Metric Re-aggregation
   SELECT DISTINCT
     subq_9.metric_time__year
-    , AVG(subq_9.trailing_2_months_revenue) OVER (
+    , AVG(CAST(subq_9.trailing_2_months_revenue AS DOUBLE PRECISION)) OVER (
       PARTITION BY subq_9.metric_time__year
     ) AS trailing_2_months_revenue
   FROM (

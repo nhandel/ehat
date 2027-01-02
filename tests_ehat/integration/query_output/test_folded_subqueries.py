@@ -331,6 +331,8 @@ def test_same_filter_is_written_once(it_helpers: IntegrationTestHelpers) -> None
 @pytest.mark.parametrize("is_in_filter", (True, False))
 def test_random_value_stays_inside(it_helpers: IntegrationTestHelpers, is_in_filter: bool) -> None:
     """A listing has one ID, and not one for each view of it."""
+    if is_in_filter and it_helpers.sql_client.sql_engine_type is SqlEngine.REDSHIFT:
+        pytest.skip("The ID on Redshift is the row number, which `WHERE` can't have")
     random_id = SqlGenerateUuidExpression.create()
     # This filter keeps all rows, so that the result doesn't depend on the values.
     has_id = SqlComparisonExpression.create(
@@ -344,6 +346,26 @@ def test_random_value_stays_inside(it_helpers: IntegrationTestHelpers, is_in_fil
     sql = _check_reduced_rows(it_helpers, node)
     if sql.count("SELECT") != 2:
         pytest.fail(f"Expected 2 SELECTs in:\n{sql}")
+
+
+def test_row_ids(it_helpers: IntegrationTestHelpers) -> None:
+    """Each listing has its own ID, and keeps it in each row that the listing is joined to."""
+    random_id = it_helpers.sql_client.sql_plan_renderer.expr_renderer.render_sql_expr(
+        SqlGenerateUuidExpression.create()
+    )
+    schema = it_helpers.source_schema
+    result = it_helpers.sql_client.query(
+        f"""
+        SELECT COUNT(DISTINCT listing_id) AS listings, COUNT(DISTINCT row_id) AS ids, COUNT(*) AS pairs
+        FROM (
+          SELECT DISTINCT listings.listing_id, listings.row_id
+          FROM (SELECT listing_id, {random_id.sql} AS row_id FROM {schema}.dim_listings_latest) listings
+          JOIN {schema}.fct_views views ON listings.listing_id = views.listing_id
+        ) ids_of_listings
+        """
+    )
+    # Three listings have views.
+    assert result.rows == ((3, 3, 3),)
 
 
 def test_filter_with_typed_name_stays_inside(it_helpers: IntegrationTestHelpers) -> None:

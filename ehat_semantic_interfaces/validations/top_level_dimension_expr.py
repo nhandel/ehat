@@ -28,8 +28,8 @@ _FUNCTIONS_WITH_COLUMN_NAMES = frozenset(("columns", "identifier"))
 
 _INVALID_SQL = "It isn't valid SQL for one value."
 _HAS_SUBQUERY = (
-    "It can't have a subquery. To use the rows of another table, define a dimension with an `aggregation` in its semantic model, "
-    "and list that in `dimensions`."
+    "It can't have a subquery. To use the rows of another table, add a measure to its semantic model, and a dimension with that "
+    "`measure` and this `entity`. Then list the dimension in `dimensions`."
 )
 _HAS_MANY_ROWS = "It can't have a function that returns many rows, as there is one value for each entity."
 
@@ -134,8 +134,8 @@ def _find_problem_with_rows(parsed_expr: exp.Expression) -> Optional[str]:
         is not None
     ):
         return (
-            "It can't have an aggregation, as it's calculated from the values of one entity. Use a metric, or a dimension "
-            "with an `aggregation` in the semantic model that has the rows."
+            "It can't have an aggregation, as it's calculated from the values of one entity. Use a metric. Or add a "
+            "measure to the semantic model with the rows, and a dimension with that `measure` and this `entity`."
         )
     return None
 

@@ -4,37 +4,29 @@ docstring:
   Tests building a query that uses simple-metric inputs defined from 2 different time dimensions.
 sql_engine: Redshift
 ---
-WITH fct_bookings_rows AS (
+WITH bookings_by_day AS (
   -- Read Elements From Semantic Model 'bookings_source'
   SELECT
-    1 AS __bookings
-    , booking_value AS __booking_payments
-    , DATE_TRUNC('day', ds) AS ds__day
-    , DATE_TRUNC('day', paid_at) AS paid_at__day
+    DATE_TRUNC('day', ds) AS metric_time__day
+    , SUM(1) AS bookings
   FROM ***************************.fct_bookings
-)
-
-, bookings_by_day AS (
-  SELECT
-    ds__day AS metric_time__day
-    , SUM(__bookings) AS bookings
-  FROM fct_bookings_rows
-  GROUP BY ds__day
+  GROUP BY DATE_TRUNC('day', ds)
 )
 
 , booking_payments_by_day AS (
+  -- Read Elements From Semantic Model 'bookings_source'
   SELECT
-    paid_at__day AS metric_time__day
-    , SUM(__booking_payments) AS booking_payments
-  FROM fct_bookings_rows
-  GROUP BY paid_at__day
+    DATE_TRUNC('day', paid_at) AS metric_time__day
+    , SUM(booking_value) AS booking_payments
+  FROM ***************************.fct_bookings
+  GROUP BY DATE_TRUNC('day', paid_at)
 )
 
 SELECT
-  COALESCE(bookings_by_day.metric_time__day, booking_payments_by_day.metric_time__day) AS metric_time__day
+  metric_time__day
   , MAX(bookings_by_day.bookings) AS bookings
   , MAX(booking_payments_by_day.booking_payments) AS booking_payments
 FROM bookings_by_day
 FULL OUTER JOIN booking_payments_by_day
-  ON bookings_by_day.metric_time__day = booking_payments_by_day.metric_time__day
-GROUP BY COALESCE(bookings_by_day.metric_time__day, booking_payments_by_day.metric_time__day)
+  USING (metric_time__day)
+GROUP BY metric_time__day

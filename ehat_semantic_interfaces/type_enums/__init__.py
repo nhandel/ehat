@@ -8,9 +8,6 @@ from ehat_semantic_interfaces.type_enums.conversion_calculation_type import (  #
 )
 from ehat_semantic_interfaces.type_enums.data_type import DataType  # noqa:F401
 from ehat_semantic_interfaces.type_enums.date_part import DatePart  # noqa:F401
-from ehat_semantic_interfaces.type_enums.dimension_aggregation_type import (  # noqa:F401
-    DimensionAggregationType,
-)
 from ehat_semantic_interfaces.type_enums.dimension_type import DimensionType  # noqa:F401
 from ehat_semantic_interfaces.type_enums.entity_type import EntityType  # noqa:F401
 from ehat_semantic_interfaces.type_enums.metric_type import MetricType  # noqa:F401

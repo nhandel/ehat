@@ -435,7 +435,7 @@ class SemanticModelValidationHelpers:
                 dimension.type == DimensionType.TIME
                 and dimension.name == time_dimension_name
                 # Not a date of the row, e.g. the date of a customer's first order.
-                and dimension.aggregation is None
+                and dimension.measure is None
             ):
                 return True
         return False

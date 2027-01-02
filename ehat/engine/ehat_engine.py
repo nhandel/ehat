@@ -73,6 +73,7 @@ from ehat.plan_conversion.to_sql_plan.output_column_orderer import (
 from ehat.protocols.sql_client import SqlClient
 from ehat.sql.optimizer.optimization_levels import SqlOptimizationLevel
 from ehat.sql.render.sql_plan_renderer import SqlPlanRenderResult
+from ehat_semantic_interfaces.aggregated_dimensions import find_measure
 from ehat_semantic_interfaces.enum_extension import assert_values_exhausted
 from ehat_semantic_interfaces.implementations.elements.dimension import PydanticDimensionTypeParams
 from ehat_semantic_interfaces.implementations.filters.where_filter import PydanticWhereFilter
@@ -766,12 +767,14 @@ class EhatEngine(AbstractEhatEngine):
                     )
                 )
 
+            manifest_dimension = SemanticModelHelper.get_dimension_from_semantic_model(
+                semantic_model=semantic_model,
+                dimension_reference=DimensionReference(annotated_spec.element_name),
+            )
             dimensions.append(
                 Dimension.from_pydantic(
-                    pydantic_dimension=SemanticModelHelper.get_dimension_from_semantic_model(
-                        semantic_model=semantic_model,
-                        dimension_reference=DimensionReference(annotated_spec.element_name),
-                    ),
+                    pydantic_dimension=manifest_dimension,
+                    measure=find_measure(semantic_model, manifest_dimension.measure),
                     entity_links=annotated_spec.spec.entity_links,
                     semantic_model_reference=origin_semantic_model_reference,
                 )
@@ -796,7 +799,7 @@ class EhatEngine(AbstractEhatEngine):
                         semantic_model=semantic_model, dimension_reference=dimension_reference
                     )
                     entity_references: Sequence[EntityReference]
-                    if manifest_dimension.aggregation is None:
+                    if manifest_dimension.measure is None:
                         entity_references = (SemanticModelHelper.resolved_primary_entity(semantic_model),)
                     else:
                         entity_references = aggregated_dimension_lookup.get_query_entities(
@@ -805,6 +808,7 @@ class EhatEngine(AbstractEhatEngine):
                     dimensions.extend(
                         Dimension.from_pydantic(
                             pydantic_dimension=manifest_dimension,
+                            measure=find_measure(semantic_model, manifest_dimension.measure),
                             entity_links=(entity_reference,),
                             semantic_model_reference=semantic_model.reference,
                         )
@@ -927,7 +931,10 @@ class EhatEngine(AbstractEhatEngine):
                     *semantic_model.entities,
                 )
                 (element,) = (item for item in elements if item.reference.element_name == field.element_name)
-                name_to_aggregation = {dimension.name: dimension.aggregation for dimension in semantic_model.dimensions}
+                name_to_measure = {
+                    dimension.name: find_measure(semantic_model, dimension.measure)
+                    for dimension in semantic_model.dimensions
+                }
                 each_text = f"EACH({name}.{field.name})"
                 dimensions.append(
                     Dimension(
@@ -941,7 +948,7 @@ class EhatEngine(AbstractEhatEngine):
                         semantic_model_reference=field.model_reference,
                         config=element.config,
                         expr=element.expr,
-                        aggregation=name_to_aggregation.get(field.element_name),
+                        measure=name_to_measure.get(field.element_name),
                         label=element.label,
                         groups_can_overlap=True,
                     )

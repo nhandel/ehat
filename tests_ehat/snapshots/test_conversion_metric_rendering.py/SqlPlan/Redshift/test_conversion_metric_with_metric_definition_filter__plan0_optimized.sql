@@ -4,32 +4,24 @@ docstring:
   Test rendering a query against a conversion metric with a filter defined in the YAML metric definition.
 sql_engine: Redshift
 ---
-WITH fct_visits_rows AS (
+WITH visits_by_day AS (
+  -- Read Elements From Semantic Model 'visits_source'
+  SELECT
+    DATE_TRUNC('day', ds) AS metric_time__day
+    , SUM(1) AS __visits
+  FROM ***************************.fct_visits
+  WHERE referrer_id = 'fb_ad_1'
+  GROUP BY DATE_TRUNC('day', ds)
+)
+
+, filtered_fct_visits AS (
   -- Read Elements From Semantic Model 'visits_source'
   SELECT
     DATE_TRUNC('day', ds) AS metric_time__day
     , user_id AS "user"
     , referrer_id AS visit__referrer_id
-    , 1 AS __visits
   FROM ***************************.fct_visits
-)
-
-, visits_by_day AS (
-  SELECT
-    metric_time__day
-    , SUM(__visits) AS __visits
-  FROM fct_visits_rows
-  WHERE visit__referrer_id = 'fb_ad_1'
-  GROUP BY metric_time__day
-)
-
-, filtered_fct_visits AS (
-  SELECT
-    metric_time__day
-    , fct_visits_rows."user"
-    , visit__referrer_id
-  FROM fct_visits_rows
-  WHERE visit__referrer_id = 'fb_ad_1'
+  WHERE referrer_id = 'fb_ad_1'
 )
 
 , fct_visits_with_fct_buys AS (
@@ -50,7 +42,7 @@ WITH fct_visits_rows AS (
       DATE_TRUNC('day', ds) AS metric_time__day
       , user_id AS "user"
       , 1 AS __buys
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
     ON filtered_fct_visits."user" = fct_buys_rows."user"
@@ -70,13 +62,13 @@ WITH fct_visits_rows AS (
 
 , visits_and_buys_by_day AS (
   SELECT
-    COALESCE(visits_by_day.metric_time__day, buys_by_day.metric_time__day) AS metric_time__day
+    metric_time__day
     , MAX(visits_by_day.__visits) AS __visits
     , MAX(buys_by_day.__buys) AS __buys
   FROM visits_by_day
   FULL OUTER JOIN buys_by_day
-    ON visits_by_day.metric_time__day = buys_by_day.metric_time__day
-  GROUP BY COALESCE(visits_by_day.metric_time__day, buys_by_day.metric_time__day)
+    USING (metric_time__day)
+  GROUP BY metric_time__day
 )
 
 SELECT

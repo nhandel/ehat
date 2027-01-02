@@ -101,12 +101,13 @@ semantic_model:
     - {name: revenue, expr: amount, agg: sum, create_metric: true}
     - {name: buyers, expr: customer_id, agg: count_distinct, create_metric: true}
     - {name: last_revenue, expr: amount, agg: sum, non_additive_dimension: {name: ordered_at, window_choice: max}, create_metric: true}
+    - {name: order_rows, agg: count}
   dimensions:
     - {name: ordered_at, type: time, type_params: {time_granularity: day}}
     - {name: status, type: categorical}
     - {name: written_kind, type: categorical}
     - {name: written_is_open, type: categorical}
-    - {name: number_of_orders, type: categorical, aggregation: {per: customer, agg: count}}
+    - {name: number_of_orders, type: categorical, measure: order_rows, entity: customer}
 ---
 semantic_model:
   name: order_tags
@@ -114,9 +115,12 @@ semantic_model:
   entities:
     - {name: tag, type: primary, expr: tag_id}
     - {name: order, type: foreign, expr: order_id}
+  measures:
+    - {name: gift_tags, agg: any, expr: "tag_name = 'gift'"}
+    - {name: tag_rows, agg: count}
   dimensions:
-    - {name: is_gift, type: categorical, expr: "tag_name = 'gift'", aggregation: {per: order, agg: any}}
-    - {name: number_of_tags, type: categorical, aggregation: {per: order, agg: count}}
+    - {name: is_gift, type: categorical, measure: gift_tags, entity: order}
+    - {name: number_of_tags, type: categorical, measure: tag_rows, entity: order}
 ---
 semantic_model:
   name: order_details
@@ -604,7 +608,7 @@ def test_name_that_two_models_have(it_helpers: IntegrationTestHelpers, engine: E
 
 
 def test_input_that_is_not_available(engine: EhatEngine) -> None:
-    """Without a metric, a role only has the dimensions with an `aggregation`, and not the status."""
+    """Without a metric, a role only has the dimensions with a `measure`, and not the status."""
     for name, is_available in (("is_gift", True), ("status", False), ("order_kind", False), ("tag_count_group", True)):
         query = EhatQueryRequest.create(metric_names=(), group_by_names=(f"first_order__{name}",))
         if is_available:
@@ -928,8 +932,9 @@ saved_query:
         pytest.fail(f"Got {reasons}")
     with pytest.raises(EhatQueryError) as error_info:
         compiler.compile(saved_query="levels")
-    if "order__level_copy" not in str(error_info.value):
-        pytest.fail(f"Got {error_info.value}")
+    error = error_info.value
+    if (error.code, error.offending_item) != ("MISSING_METRIC", "order__level_copy"):
+        pytest.fail(f"Got {error.code}: {error}")
 
 
 @pytest.mark.parametrize(

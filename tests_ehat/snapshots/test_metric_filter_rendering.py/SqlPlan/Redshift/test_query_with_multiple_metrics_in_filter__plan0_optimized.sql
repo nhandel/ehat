@@ -4,16 +4,7 @@ docstring:
   Tests a query with 2 simple metrics in the query-level where filter.
 sql_engine: Redshift
 ---
-WITH fct_bookings_rows AS (
-  -- Read Elements From Semantic Model 'bookings_source'
-  SELECT
-    listing_id AS listing
-    , 1 AS __bookings
-    , guest_id AS __bookers
-  FROM ***************************.fct_bookings
-)
-
-, dim_listings_latest_rows AS (
+WITH dim_listings_latest_rows AS (
   -- Read Elements From Semantic Model 'listings_latest'
   SELECT
     listing_id AS listing
@@ -22,19 +13,21 @@ WITH fct_bookings_rows AS (
 )
 
 , bookings_by_listing AS (
+  -- Read Elements From Semantic Model 'bookings_source'
   SELECT
-    listing
-    , SUM(__bookings) AS listing__bookings
-  FROM fct_bookings_rows
-  GROUP BY listing
+    listing_id AS listing
+    , SUM(1) AS listing__bookings
+  FROM ***************************.fct_bookings
+  GROUP BY listing_id
 )
 
 , bookers_by_listing AS (
+  -- Read Elements From Semantic Model 'bookings_source'
   SELECT
-    listing
-    , COUNT(DISTINCT __bookers) AS listing__bookers
-  FROM fct_bookings_rows
-  GROUP BY listing
+    listing_id AS listing
+    , COUNT(DISTINCT guest_id) AS listing__bookers
+  FROM ***************************.fct_bookings
+  GROUP BY listing_id
 )
 
 SELECT

@@ -21,10 +21,10 @@ WITH twice_bookings_fill_nulls_with_0_without_time_spine_by_day AS (
 )
 
 SELECT
-  COALESCE(twice_bookings_fill_nulls_with_0_without_time_spine_by_day.metric_time__day, listings_by_day.metric_time__day) AS metric_time__day
+  metric_time__day
   , MAX(twice_bookings_fill_nulls_with_0_without_time_spine_by_day.twice_bookings_fill_nulls_with_0_without_time_spine) AS twice_bookings_fill_nulls_with_0_without_time_spine
   , MAX(listings_by_day.listings) AS listings
 FROM twice_bookings_fill_nulls_with_0_without_time_spine_by_day
 FULL OUTER JOIN listings_by_day
-  ON twice_bookings_fill_nulls_with_0_without_time_spine_by_day.metric_time__day = listings_by_day.metric_time__day
-GROUP BY COALESCE(twice_bookings_fill_nulls_with_0_without_time_spine_by_day.metric_time__day, listings_by_day.metric_time__day)
+  USING (metric_time__day)
+GROUP BY metric_time__day

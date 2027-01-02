@@ -41,9 +41,13 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Filters with `EXISTS(order__tags WHERE tag_name = 'gift')`, for models that have many rows for each row of the metric's
   model. Each order still counts once. `EhatEngine.list_collections()` lists what can be used, and `related_name` of a
   foreign entity sets the name. See the README
-- Dimensions with an `aggregation`, which have one value for each entity that is calculated from many rows, such as whether an
-  order has a gift tag, its latest status, or the first order of a customer. Define them in the model with the rows, e.g.
-  `aggregation: {per: order, agg: any}`. They work for everything with the key of an order. See the README
+- Dimensions with a `measure` and an `entity`, which have one value for each entity that is calculated from many rows, such as
+  whether an order has a gift tag, its latest status, or the first order of a customer. Define them in the model with the
+  rows, e.g. `measure: gift_tags, entity: order`. They work for everything with the key of an order. See the README
+- Measures with the `agg` `any`, `min_by` and `max_by` (with `order_by` in `agg_params`), and with a `where` that selects the
+  rows. These are for dimensions, and a metric that uses one is an error, also with `create_metric`
+- A measure with `agg: count` and no `expr` counts the rows. A measure only needs a date if a metric uses it
+- A `percentile` that isn't a number, or a `percentile` of 0 with another `agg`, is an error
 - A `dimension:` next to `metric:`, which is calculated from other dimensions of its entity, e.g. `order_kind` from whether an
   order has a gift tag and its status. List them in `dimensions` and use their names in `expr`. SQL on the columns of a table
   still goes in the model of that table. See the README
@@ -76,8 +80,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Log the metrics, group-by items and number of filters of a query at the INFO level, and no longer the text of the
   filters, as those can contain personal data
 - Only start other processes in `SemanticManifestValidator` if `multi_process` is set
-- Turn on all dataflow plan optimizers by default, including for callers that build a dataflow plan directly. On Redshift,
-  `EhatEngine` and `EhatCompiler` only use the one that MetricFlow uses, as the others weren't tested there
+- Turn on all dataflow plan optimizers by default, including for callers that build a dataflow plan directly
 - Return columns in the requested order within each type by default (dates, entities, dimensions, then metrics), instead
   of an order that depends on how the SQL was generated
 - Make running totals, averages, medians and distinct counts faster by matching the date range to distinct days instead
@@ -101,7 +104,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Read a table directly where its columns are needed, instead of in a separate step that several steps read
 - Filter a table in the same `SELECT` that joins it to other tables, instead of in a separate step before the join
 - Combine metrics with `FULL OUTER JOIN ... USING (day)` instead of a `COALESCE` of every table's `day`, on BigQuery,
-  Databricks, DuckDB and PostgreSQL
+  Databricks, DuckDB, PostgreSQL and Redshift
 - Leave out more comments about internal steps, such as `Combine Aggregated Outputs`. Also write `trips.fare` instead of
   `trips.fare AS fare` next to joins, except on BigQuery and ClickHouse, and no double brackets in percentiles
 - Write `INNER JOIN` instead of `LEFT OUTER JOIN` if a filter on the joined table removes the rows without a match anyway
@@ -123,6 +126,9 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Return NULL for a total over no rows on ClickHouse, as on other engines, also if the column isn't `Nullable`.
   Previously, a sum was 0, an average was `nan`, the latest date was 1970-01-01, and `fill_nulls_with` had no effect
 - Group by the new name when a query renames a date in BigQuery, such as `metric_time__day` to `booked_on`. BigQuery rejected these queries
+- Count each conversion once on Redshift. A conversion that matched base events on different nodes could be counted twice, as the SQL gave rows a random ID with `RANDOM()`. They're numbered now
+- Compare February 29 with February 28 of the year before on Redshift, as on the other engines, and not with March 1
+- Keep the decimals when averaging whole numbers on Redshift. The average of 1 and 2 was 1, and is 1.5 now
 - Keep a metric apart from the same metric with a filter or a time offset when metrics share a query. One could take the other's values, or PostgreSQL could reject the query
 - Keep all snapshot dates when grouping a semi-additive metric by multiple time dimensions in any order, and keep rows whose window grouping is NULL. The source is now read once
 - Include the full final day in calendar ranges on subdaily data, down to the last fractional second supported by the source (with [@akuttig-block](https://github.com/akuttig-block))

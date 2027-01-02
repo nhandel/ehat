@@ -77,6 +77,7 @@ class StaticIdPrefix(IdPrefix, Enum, metaclass=EnumMetaClassHelper):
     SQL_EXPR_STRING_LITERAL_PREFIX = "sl"
     SQL_EXPR_IS_NULL_PREFIX = "isn"
     SQL_EXPR_CAST_TO_TIMESTAMP_PREFIX = "ctt"
+    SQL_EXPR_CAST_TO_DOUBLE_PREFIX = "ctd"
     SQL_EXPR_DATE_TRUNC = "dt"
     SQL_EXPR_SUBTRACT_TIME_INTERVAL_PREFIX = "sti"
     SQL_EXPR_ADD_TIME_PREFIX = "ati"

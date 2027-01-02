@@ -1,4 +1,4 @@
-# Dimensions with an `aggregation`, such as one value for each permit that is calculated from its inspections.
+# Dimensions with a `measure`, such as one value for each permit that is calculated from its inspections.
 
 - name: value_from_many_rows
   about: "One value for each permit from its inspections. permit_0 failed one and then passed, permit_1 passed, and three have no result."
@@ -148,6 +148,54 @@
     cause: converter
     about: "MetricFlow v2 has no `EACH` for the rows of another table."
 
+- name: average_of_many_rows
+  about: "Calls in Mission took 1 and 2 minutes, and those in Castro 3 and 4. permit_4 has no place."
+  metrics: [permits_filed]
+  group_by: [geo__average_response_minutes]
+  columns: [geo__average_response_minutes, permits_filed]
+  rows:
+    - [1.5, 2]
+    - [3.5, 2]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: average_of_many_rows_in_filter
+  about: "Without the decimals, the average of Mission is 1, and its two permits are missing."
+  metrics: [permits_filed]
+  where:
+    - "{{ Dimension('geo__average_response_minutes') }} > 1.4"
+  columns: [permits_filed]
+  rows:
+    - [4]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: percentiles_of_many_rows
+  about: "The South has calls of 60, 120 and 1000 seconds, and one without a time. The 90th percentile is between the last two: 120 + 0.8 * 880. Central has 180 and 240, and the Northwest has no calls."
+  group_by: [tenant, tenant__median_response_seconds, tenant__p90_response_seconds]
+  columns: [tenant, tenant__median_response_seconds, tenant__p90_response_seconds]
+  rows:
+    - ["tenant_central", 210, 234]
+    - ["tenant_nw", null, null]
+    - ["tenant_south", 120, 824]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: same_measure_in_metric_and_dimension
+  about: "The South has four calls, and one has no time. The metrics and the dimensions use the same two measures."
+  metrics: [fire_response_timed, fire_response_seconds_p90]
+  group_by: [tenant, tenant__number_of_timed_calls, tenant__p90_response_seconds]
+  columns: [tenant, tenant__number_of_timed_calls, tenant__p90_response_seconds, fire_response_timed, fire_response_seconds_p90]
+  rows:
+    - ["tenant_central", 2, 234, 2, 234]
+    - ["tenant_south", 3, 824, 3, 824]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
 - name: top_level_dimension
   about: "permit_0 failed one, permit_1 is issued, and the others had no site visit. permit_2 only has a line that isn't a visit."
   metrics: [permits_filed]

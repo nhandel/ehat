@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 from collections.abc import Iterator, Mapping, Sequence
 
 import duckdb
 import pytest
+from ehat_semantics.errors.error_classes import InvalidManifestException
 from ehat_semantics.sql.sql_table import SqlTable
 from ehat_semantics.test_helpers.config_helpers import EhatTestConfiguration
 
@@ -102,6 +104,26 @@ _TABLES: Mapping[str, tuple[Sequence[str], Sequence[tuple[InputCellValue, ...]]]
         ("return_id", "item_id", "replacement_order_id", "returned_at"),
         ((1, 1, 2, _time(3, 1)), (2, 4, 1, _time(3, 1)), (3, 3, 3, _time(3, 2)), (4, 2, None, _time(3, 2))),
     ),
+    # Order 1 has an even number of scores and order 2 an odd one. Order 3 has only scores without a number, and order 4 has none.
+    "scores": (
+        ("score_id", "order_id", "score"),
+        (
+            (1, 1, 2),
+            (2, 1, 1),
+            (3, 2, 6),
+            (4, 2, 1),
+            (5, 2, None),
+            (6, 2, 2),
+            (7, 3, None),
+            (8, 3, None),
+            (9, 5, 4),
+            (10, 5, 1),
+            (11, 5, 9),
+            (12, 5, 2),
+            (13, None, 100),
+            (14, 9, 7),
+        ),
+    ),
     # Another table with a row for an order, but not for all of them.
     "order_notes": (("order_id", "note"), ((1, "late"), (4, "early"))),
     "products": (("product_id", "product_name"), ((1, "book"), (2, "lamp"), (3, "desk"))),
@@ -119,9 +141,11 @@ semantic_model:
   entities:
     - {name: customer, type: primary, expr: customer_id}
     - {name: customer, role: referrer, type: foreign, expr: referrer_id}
+  measures:
+    - {name: referrals, agg: count}
   dimensions:
     - {name: region, type: categorical}
-    - {name: number_of_referrals, type: categorical, aggregation: {per: referrer, agg: count}}
+    - {name: number_of_referrals, type: categorical, measure: referrals, entity: referrer}
 ---
 semantic_model:
   name: orders
@@ -132,16 +156,27 @@ semantic_model:
     - {name: order, type: primary, expr: order_id}
     - {name: customer, type: foreign, expr: customer_id}
     - {name: customer, role: payer, type: foreign, expr: payer_id, related_name: paid_orders}
+  measures:
+    - {name: first_ordered, agg: min, expr: ordered_at}
+    - {name: paid_amount, agg: sum, expr: amount}
+    - {name: large_orders, agg: count, where: amount > 10}
+    # Metrics use these too.
+    - {name: paid_orders, agg: count}
+    - {name: paid_orders_with_customer, agg: count, expr: customer_id}
+    - {name: median_amount, agg: median, expr: amount}
   dimensions:
     - {name: ordered_at, type: time, type_params: {time_granularity: day}}
     - name: first_order_at
       type: time
       type_params: {time_granularity: day}
-      expr: ordered_at
-      aggregation: {per: customer, agg: min}
-    - {name: amount_paid, type: categorical, expr: amount, aggregation: {per: payer, agg: sum}}
+      measure: first_ordered
+      entity: customer
+    - {name: amount_paid, type: categorical, measure: paid_amount, entity: payer}
+    - {name: number_of_payments, type: categorical, measure: paid_orders, entity: payer}
+    - {name: number_of_payments_with_customer, type: categorical, measure: paid_orders_with_customer, entity: payer}
+    - {name: median_payment, type: categorical, measure: median_amount, entity: payer}
     # The same name as for an order.
-    - {name: number_of_items, type: categorical, aggregation: {per: customer, agg: count, where: amount > 10}}
+    - {name: number_of_items, type: categorical, measure: large_orders, entity: customer}
 ---
 semantic_model:
   name: tags
@@ -149,21 +184,69 @@ semantic_model:
   entities:
     - {name: tag, type: primary, expr: tag_id}
     - {name: order, type: foreign, expr: order_id}
+  measures:
+    - {name: gift_tags, agg: any, expr: "tag_name = 'gift'"}
+    # The `OR` has to stay together.
+    - {name: light_tags, agg: any, expr: weight = 1 OR weight = 4, where: tag_name = 'gift' OR tag_name = 'sale'}
+    - {name: all_tags, agg: count}
+    # False or NULL for the tags that aren't a gift.
+    - {name: gift_count, agg: count, where: tag_name = 'gift'}
+    - {name: named_tags, agg: count, expr: tag_name}
+    - {name: tag_names, agg: count_distinct, expr: tag_name}
+    - {name: weight_sum, agg: sum, expr: weight}
+    - {name: min_weight, agg: min, expr: weight}
+    - {name: max_weight, agg: max, expr: weight * 2}
   dimensions:
     - {name: tag_name, type: categorical}
-    - {name: is_gift, type: categorical, expr: "tag_name = 'gift'", aggregation: {per: order, agg: any}}
-    # The `OR` has to stay together.
+    - {name: is_gift, type: categorical, measure: gift_tags, entity: order}
     - name: has_light_tag
       type: categorical
-      expr: weight = 1 OR weight = 4
-      aggregation: {per: order, agg: any, where: tag_name = 'gift' OR tag_name = 'sale'}
-    - {name: number_of_tags, type: categorical, aggregation: {per: order, agg: count}}
-    # False or NULL for the tags that aren't a gift.
-    - {name: number_of_gifts, type: categorical, aggregation: {per: order, agg: count, where: tag_name = 'gift'}}
-    - {name: number_of_names, type: categorical, expr: tag_name, aggregation: {per: order, agg: count_distinct}}
-    - {name: total_weight, type: categorical, expr: weight, aggregation: {per: order, agg: sum}}
-    - {name: lowest_weight, type: categorical, expr: weight, aggregation: {per: order, agg: min}}
-    - {name: highest_weight, type: categorical, expr: weight * 2, aggregation: {per: order, agg: max}}
+      measure: light_tags
+      entity: order
+    - {name: number_of_tags, type: categorical, measure: all_tags, entity: order}
+    - {name: number_of_gifts, type: categorical, measure: gift_count, entity: order}
+    - {name: number_of_named_tags, type: categorical, measure: named_tags, entity: order}
+    - {name: number_of_names, type: categorical, measure: tag_names, entity: order}
+    - {name: total_weight, type: categorical, measure: weight_sum, entity: order}
+    - {name: lowest_weight, type: categorical, measure: min_weight, entity: order}
+    - {name: highest_weight, type: categorical, measure: max_weight, entity: order}
+---
+semantic_model:
+  name: scores
+  node_relation: {schema_name: $schema, alias: eh_test_agg_scores}
+  entities:
+    - {name: score, type: primary, expr: score_id}
+    - {name: order, type: foreign, expr: order_id}
+  measures:
+    - {name: mean_score, agg: average, expr: score}
+    - {name: middle_score, agg: median, expr: score}
+    - {name: upper_score, agg: percentile, expr: score, agg_params: {percentile: 0.75}}
+    # DECIMAL columns without decimals. DuckDB gives a percentile the type of the column.
+    - {name: mean_decimal, agg: average, expr: "score * CAST(1 AS DECIMAL(10, 0))"}
+    - {name: middle_decimal, agg: median, expr: "score * CAST(1 AS DECIMAL(10, 0))"}
+    # The `OR` has to stay together. Order 1 has no such scores.
+    - {name: mean_high_score, agg: average, expr: score, where: score = 6 OR score = 9}
+    - {name: lower_high_score, agg: percentile, expr: score, where: score = 4 OR score >= 6, agg_params: {percentile: 0.25}}
+  dimensions:
+    - {name: average_score, type: categorical, measure: mean_score, entity: order}
+    - {name: median_score, type: categorical, measure: middle_score, entity: order}
+    - {name: p75_score, type: categorical, measure: upper_score, entity: order}
+    - name: average_decimal
+      type: categorical
+      measure: mean_decimal
+      entity: order
+    - name: median_decimal
+      type: categorical
+      measure: middle_decimal
+      entity: order
+    - name: average_high_score
+      type: categorical
+      measure: mean_high_score
+      entity: order
+    - name: p25_high_score
+      type: categorical
+      measure: lower_high_score
+      entity: order
 ---
 semantic_model:
   name: shipments
@@ -171,25 +254,30 @@ semantic_model:
   entities:
     - {name: shipment, type: primary, expr: shipment_id}
     - {name: order, type: foreign, expr: order_id}
+  measures:
+    - {name: last_status, agg: max_by, expr: status, agg_params: {order_by: shipped_at}}
+    - {name: earliest_status, agg: min_by, expr: status, agg_params: {order_by: shipped_at}}
+    - {name: last_known_shipment, agg: max_by, expr: shipment_id, where: status IS NOT NULL, agg_params: {order_by: shipped_at}}
+    - {name: last_delivered, agg: max_by, expr: shipped_at, where: status = 'delivered', agg_params: {order_by: shipped_at}}
   dimensions:
     - {name: status, type: categorical}
     - name: latest_status
       type: categorical
-      expr: status
-      aggregation: {per: order, agg: max_by, order_by: shipped_at}
+      measure: last_status
+      entity: order
     - name: first_status
       type: categorical
-      expr: status
-      aggregation: {per: order, agg: min_by, order_by: shipped_at}
+      measure: earliest_status
+      entity: order
     - name: latest_known_shipment
       type: categorical
-      expr: shipment_id
-      aggregation: {per: order, agg: max_by, order_by: shipped_at, where: status IS NOT NULL}
+      measure: last_known_shipment
+      entity: order
     - name: delivered_at
       type: time
       type_params: {time_granularity: day}
-      expr: shipped_at
-      aggregation: {per: order, agg: max_by, order_by: shipped_at, where: status = 'delivered'}
+      measure: last_delivered
+      entity: order
 ---
 semantic_model:
   name: items
@@ -199,10 +287,13 @@ semantic_model:
     - {name: item, type: primary, expr: item_id}
     - {name: order, type: foreign, expr: order_id}
     - {name: product, type: foreign, expr: product_id}
+  measures:
+    - {name: order_items, agg: count}
+    - {name: sales, agg: count}
   dimensions:
     - {name: sold_at, type: time, type_params: {time_granularity: day}}
-    - {name: number_of_items, type: categorical, aggregation: {per: order, agg: count}}
-    - {name: times_sold, type: categorical, aggregation: {per: product, agg: count}}
+    - {name: number_of_items, type: categorical, measure: order_items, entity: order}
+    - {name: times_sold, type: categorical, measure: sales, entity: product}
 ---
 semantic_model:
   name: products
@@ -239,6 +330,26 @@ metric:
     denominator: {name: revenue}
 """
 
+# Metrics that use the same measures as the dimensions of a payer.
+_METRICS_OF_MEASURES_YAML = """\
+---
+metric: {name: total_paid, type: simple, type_params: {measure: paid_amount}}
+---
+metric: {name: payments, type: simple, type_params: {measure: paid_orders}}
+---
+metric: {name: payments_with_customer, type: simple, type_params: {measure: paid_orders_with_customer}}
+---
+metric: {name: median_paid, type: simple, type_params: {measure: median_amount}}
+---
+# The expression is from the measure, so this is a count too.
+metric:
+  name: payments_as_sum
+  type: simple
+  type_params:
+    measure: paid_orders
+    metric_aggregation_params: {semantic_model: orders, agg: sum}
+"""
+
 # Views with a column for each dimension, to compare the results with. These have all keys, also those of orders that are only in
 # the items.
 _ORDER_VALUES = """
@@ -251,6 +362,7 @@ _ORDER_VALUES = """
         ) AS has_light_tag,
         (SELECT COUNT(*) FROM tags t WHERE t.order_id = o.order_id) AS number_of_tags,
         (SELECT COUNT(*) FROM tags t WHERE t.order_id = o.order_id AND t.tag_name = 'gift') AS number_of_gifts,
+        (SELECT COUNT(t.tag_name) FROM tags t WHERE t.order_id = o.order_id) AS number_of_named_tags,
         (SELECT COUNT(DISTINCT t.tag_name) FROM tags t WHERE t.order_id = o.order_id) AS number_of_names,
         (
             SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM(t.weight) END FROM tags t WHERE t.order_id = o.order_id
@@ -275,8 +387,21 @@ _ORDER_VALUES = """
             SELECT DATE_TRUNC('day', s.shipped_at) FROM shipments s WHERE s.order_id = o.order_id AND s.status = 'delivered'
             ORDER BY s.shipped_at DESC NULLS LAST, s.shipment_id DESC LIMIT 1
         ) AS delivered_at,
-        (SELECT COUNT(*) FROM items i WHERE i.order_id = o.order_id) AS number_of_items
+        (SELECT COUNT(*) FROM items i WHERE i.order_id = o.order_id) AS number_of_items,
+        s.* EXCLUDE (order_id)
     FROM (SELECT order_id FROM orders UNION SELECT order_id FROM items WHERE order_id IS NOT NULL) o
+    LEFT JOIN (
+        SELECT
+            order_id,
+            SUM(score)::DOUBLE / COUNT(score) AS average_score,
+            QUANTILE_CONT(score::DOUBLE, 0.5) AS median_score,
+            QUANTILE_CONT(score::DOUBLE, 0.75) AS p75_score,
+            average_score AS average_decimal,
+            median_score AS median_decimal,
+            AVG(score) FILTER (score IN (6, 9)) AS average_high_score,
+            QUANTILE_CONT(score::DOUBLE, 0.25) FILTER (score >= 4) AS p25_high_score
+        FROM scores GROUP BY order_id
+    ) s USING (order_id)
 """
 _CUSTOMER_VALUES = """
     CREATE VIEW customer_values AS SELECT
@@ -292,6 +417,7 @@ _DIMENSION_TO_VALUES: Mapping[str, Sequence[object]] = {
     "has_light_tag": (True, True, False, False, False),
     "number_of_tags": (3, 1, 1, 0, 2),
     "number_of_gifts": (2, 0, 0, 0, 1),
+    "number_of_named_tags": (3, 1, 0, 0, 1),
     "number_of_names": (2, 1, 0, 0, 1),
     # There's nothing to add up for the third one, and no tag for the fourth one.
     "total_weight": (3, 4, None, 0, 96),
@@ -303,6 +429,14 @@ _DIMENSION_TO_VALUES: Mapping[str, Sequence[object]] = {
     "latest_known_shipment": (11, 14, 16, None, 18),
     "delivered_at": (_time(1, 5), _time(2, 6), _time(2, 7), None, _time(5, 9)),
     "number_of_items": (2, 0, 0, 1, 0),
+    # The scores are 1 and 2; 1, 2 and 6; none; no row; 1, 2, 4 and 9.
+    "average_score": (1.5, 3, None, None, 4),
+    "median_score": (1.5, 2, None, None, 3),
+    "p75_score": (1.75, 4, None, None, 5.25),
+    "average_decimal": (1.5, 3, None, None, 4),
+    "median_decimal": (1.5, 2, None, None, 3),
+    "average_high_score": (None, 6, None, None, 9),
+    "p25_high_score": (None, 6, None, None, 5.25),
 }
 
 
@@ -328,7 +462,7 @@ def engine(
     if is_duckdb:
         ddl_sql_client.execute("SET default_null_order = 'nulls_first'")
     yield EhatEngineTestFixture.from_parameters(
-        ddl_sql_client, _load_manifest(_YAML, schema, is_transformed=True)
+        ddl_sql_client, _load_manifest(_YAML + _METRICS_OF_MEASURES_YAML, schema, is_transformed=True)
     ).ehat_engine
     if is_duckdb:
         ddl_sql_client.execute("RESET default_null_order")
@@ -343,7 +477,7 @@ def reference_database() -> Iterator[duckdb.DuckDBPyConnection]:
         for name, (column_names, rows) in _TABLES.items():
             column_types = ", ".join(
                 f"{column_name} " + ("TIMESTAMP" if column_name.endswith("_at") else "BIGINT")
-                if column_name.endswith(("_at", "_id", "amount", "weight"))
+                if column_name.endswith(("_at", "_id", "amount", "weight", "score"))
                 else f"{column_name} VARCHAR"
                 for column_name in column_names
             )
@@ -355,8 +489,9 @@ def reference_database() -> Iterator[duckdb.DuckDBPyConnection]:
 
 
 def _as_text(rows: Sequence[Sequence[object]]) -> Sequence[Sequence[str]]:
-    """Databases return different types for the same number, such as `15`, `15.0` and `Decimal('15')`."""
-    return sorted([str(value).removesuffix(".0") for value in row] for row in rows)
+    """Databases return different types for the same number, such as `15`, `15.0` and `Decimal('1.500')`."""
+    # Drop zeros at the end, e.g. `1.500` is `1.5` and `15.0` is `15`.
+    return sorted([re.sub(r"\.0+$|(\.\d*?)0+$", r"\1", str(value)) for value in row] for row in rows)
 
 
 def _check_rows(
@@ -530,6 +665,29 @@ _ORDERS_WITH_CUSTOMER = "orders o LEFT JOIN customer_values c USING (customer_id
             f"SELECT DATE_TRUNC('month', first_order_at), SUM(amount) FROM {_ORDERS_WITH_CUSTOMER} "
             "WHERE ordered_at >= '2020-02-01' GROUP BY 1",
         ),
+        # The average and the median of 1 and 2 are 1.5, and each percentile has its own value.
+        *(
+            (
+                ("revenue",),
+                (),
+                (f"{{{{ Dimension('order__{name}') }}}} > 1.4",),
+                f"SELECT SUM(amount) FROM orders JOIN order_values USING (order_id) WHERE {name} > 1.4",
+            )
+            for name in ("average_score", "median_score", "median_decimal")
+        ),
+        (
+            ("revenue",),
+            ("order__median_score", "order__p25_high_score", "order__p75_score", "order__average_score"),
+            ("{{ TimeDimension('metric_time', 'day') }} >= '2020-02-01'",),
+            "SELECT median_score, p25_high_score, p75_score, average_score, SUM(amount) "
+            "FROM orders JOIN order_values USING (order_id) WHERE ordered_at >= '2020-02-01' GROUP BY 1, 2, 3, 4",
+        ),
+        (
+            (),
+            ("order", "order__median_score", "order__p75_score"),
+            (),
+            "SELECT order_id, median_score, p75_score FROM orders JOIN order_values USING (order_id)",
+        ),
         # A filter in the definition of a metric.
         (
             ("gift_revenue", "gift_share"),
@@ -567,12 +725,50 @@ def test_queries(
     _check_rows(engine, reference_database.execute(sql).fetchall(), metric_names, group_by_names, where)
 
 
+def test_same_measure_in_metrics_and_dimensions(
+    engine: EhatEngine, reference_database: duckdb.DuckDBPyConnection
+) -> None:
+    """A metric for each payer is the same as the dimension of the payer. Only the order without a payer has no dimension."""
+    values = ("SUM(amount)", "COUNT(*)", "COUNT(customer_id)", "MEDIAN(amount)")
+    metric_names = ("total_paid", "payments", "payments_with_customer", "median_paid", "payments_as_sum")
+    _check_rows(
+        engine,
+        reference_database.execute(
+            f"SELECT payer_id, {', '.join(f'CASE WHEN payer_id IS NOT NULL THEN {value} END' for value in values)}, "
+            f"{', '.join(values)}, COUNT(*) FROM orders GROUP BY payer_id"
+        ).fetchall(),
+        metric_names,
+        (
+            "payer",
+            "payer__amount_paid",
+            "payer__number_of_payments",
+            "payer__number_of_payments_with_customer",
+            "payer__median_payment",
+        ),
+    )
+
+
+def test_metric_with_where(
+    ddl_sql_client: SqlClientWithDDLMethods, engine: EhatEngine, ehat_test_configuration: EhatTestConfiguration
+) -> None:
+    """The engine doesn't validate the manifest, but it doesn't return a number without the `where` either."""
+    yaml = f"{_YAML}---\nmetric: {{name: large_payments, type: simple, type_params: {{measure: large_orders}}}}\n"
+    manifest = _load_manifest(yaml, ehat_test_configuration.ehat_source_schema, is_transformed=True)
+    other_engine = EhatEngineTestFixture.from_parameters(ddl_sql_client, manifest).ehat_engine
+    _check_rows(other_engine, ((310,),), ("revenue",), ())
+    with pytest.raises(InvalidManifestException, match="Metrics can't have a `where`"):
+        other_engine.query(
+            EhatQueryRequest.create(metric_names=("large_payments",), sql_optimization_level=SqlOptimizationLevel.O0)
+        )
+
+
 def test_same_sql_after_loading_again() -> None:
     """A manifest that's already transformed, also after a round trip through JSON, gives the same SQL as the YAML."""
-    manifest = _load_manifest(_YAML, "shop", is_transformed=True)
+    yaml = _YAML + _METRICS_OF_MEASURES_YAML
+    manifest = _load_manifest(yaml, "shop", is_transformed=True)
     sql_statements = set()
     for input_manifest in (
-        _load_manifest(_YAML, "shop", is_transformed=False),
+        _load_manifest(yaml, "shop", is_transformed=False),
         manifest,
         PydanticSemanticManifest.parse_raw(manifest.json()),
     ):
@@ -580,8 +776,44 @@ def test_same_sql_after_loading_again() -> None:
         result = compiler.validate()
         if result.issues:
             pytest.fail(f"The manifest isn't valid: {result}")
-        sql_statements.add(
-            "\n".join(compiler.compile(["items_sold"], [f"order__{name}"]).sql for name in sorted(_DIMENSION_TO_VALUES))
+        queries = (
+            *((("items_sold",), f"order__{name}") for name in sorted(_DIMENSION_TO_VALUES)),
+            (("total_paid", "payments", "payments_with_customer", "median_paid"), "payer__number_of_payments"),
         )
+        sql_statements.add("\n".join(compiler.compile(metrics, [name]).sql for metrics, name in queries))
     if len(sql_statements) != 1:
         pytest.fail(f"Got {len(sql_statements)} different results")
+
+
+_SCORE_NAMES = ("median_score", "p75_score", "median_decimal", "p25_high_score", "average_score")
+
+
+@pytest.mark.duckdb_only
+def test_percentiles_in_bigquery(reference_database: duckdb.DuckDBPyConnection) -> None:
+    """BigQuery only has the exact percentile as a window function, which DuckDB has with another name."""
+    manifest = _load_manifest(_YAML.replace("eh_test_agg_", ""), "main", is_transformed=True)
+    compiler = EhatCompiler(manifest, "bigquery")
+    sql = compiler.compile(("revenue",), tuple(f"order__{name}" for name in _SCORE_NAMES)).sql
+    if "APPROX_QUANTILES" in sql or sql.count("PERCENTILE_CONT(") != 4:
+        pytest.fail(f"Expected 4 exact percentiles in {sql}")
+    duckdb_sql = sql.replace("PERCENTILE_CONT(", "QUANTILE_CONT(").replace("FLOAT64", "DOUBLE").replace("`", "")
+    rows = reference_database.execute(duckdb_sql).fetchall()
+    # Each order is there once, and the last row is for the orders 3 and 4.
+    assert _as_text(rows) == _as_text(
+        (
+            (1.5, 1.75, 1.5, None, 1.5, 10),
+            (2, 4, 2, 6, 3, 20),
+            (3, 5.25, 3, 5.25, 4, 160),
+            (None, None, None, None, None, 120),
+        )
+    )
+
+
+@pytest.mark.duckdb_only
+def test_percentiles_in_redshift() -> None:
+    """All percentiles in a SELECT have to be for the same values, so the steps for other values stay separate."""
+    compiler = EhatCompiler(_load_manifest(_YAML, "shop", is_transformed=True), "redshift")
+    sql = compiler.compile(("revenue",), tuple(f"order__{name}" for name in _SCORE_NAMES)).sql
+    values = [re.findall(r"WITHIN GROUP \(ORDER BY (.*)\) AS", step) for step in sql.split("SELECT")]
+    assert sorted(len(x) for x in values if x) == [1, 1, 2]
+    assert all(len(set(x)) <= 1 for x in values)

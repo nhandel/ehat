@@ -49,7 +49,7 @@ class AggregatedDimensionSubgraphGenerator(SemanticSubgraphGenerator):
         entity_and_model_to_dimensions: defaultdict[tuple[str, SemanticModelId], list[Dimension]] = defaultdict(list)
         for aggregated_dimension in find_aggregated_dimensions(self._manifest_object_lookup.semantic_models):
             rows_model_id = SemanticModelId.get_instance(aggregated_dimension.semantic_model.name)
-            entity_and_model_to_dimensions[(aggregated_dimension.entity_name, rows_model_id)].append(
+            entity_and_model_to_dimensions[(aggregated_dimension.entity.name, rows_model_id)].append(
                 aggregated_dimension.dimension
             )
         for (entity_name, rows_model_id), dimensions in entity_and_model_to_dimensions.items():

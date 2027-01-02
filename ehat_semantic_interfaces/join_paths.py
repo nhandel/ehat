@@ -77,7 +77,7 @@ class JoinPathLookup:
         }
         # Each of them is the name of an entity and of a dimension. These can be used without a semantic model for the entity.
         self._aggregated_dimension_names = frozenset(
-            (aggregated_dimension.entity_name, aggregated_dimension.dimension.name)
+            (aggregated_dimension.entity.name, aggregated_dimension.dimension.name)
             for aggregated_dimension in find_aggregated_dimensions(semantic_models)
         )
         self._top_level_dimension_names = frozenset(
@@ -240,7 +240,7 @@ class JoinPathLookup:
     def _has_dimension(self, place: JoinPlace, element_name: str) -> bool:
         names = (place.joined_entity_name, element_name)
         return (names in self._aggregated_dimension_names or names in self._top_level_dimension_names) or any(
-            dimension.name == element_name and dimension.aggregation is None
+            dimension.name == element_name and dimension.measure is None
             for model in self.get_models(place)
             for dimension in model.dimensions
         )

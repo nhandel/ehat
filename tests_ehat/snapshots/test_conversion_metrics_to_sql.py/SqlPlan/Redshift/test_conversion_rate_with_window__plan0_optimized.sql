@@ -4,50 +4,39 @@ docstring:
   Test conversion metric with a window data flow plan rendering.
 sql_engine: Redshift
 ---
-WITH fct_visits_rows AS (
+WITH visits_by_day_and_referrer_id AS (
   -- Read Elements From Semantic Model 'visits_source'
   SELECT
     DATE_TRUNC('day', ds) AS metric_time__day
-    , user_id AS "user"
     , referrer_id AS visit__referrer_id
-    , 1 AS __visits
+    , SUM(1) AS __visits
   FROM ***************************.fct_visits
-)
-
-, visits_by_day_and_referrer_id AS (
-  SELECT
-    metric_time__day
-    , visit__referrer_id
-    , SUM(__visits) AS __visits
-  FROM fct_visits_rows
-  GROUP BY metric_time__day, visit__referrer_id
+  GROUP BY DATE_TRUNC('day', ds), referrer_id
 )
 
 , fct_visits_with_fct_buys AS (
   -- Number the base events of each conversion, starting with the latest one
   SELECT
-    fct_visits_rows.metric_time__day
-    , fct_visits_rows.visit__referrer_id
+    DATE_TRUNC('day', fct_visits.ds) AS metric_time__day
+    , fct_visits.referrer_id AS visit__referrer_id
     , fct_buys_rows.__buys
     , ROW_NUMBER() OVER (
       PARTITION BY fct_buys_rows.mf_internal_uuid
-      ORDER BY
-        fct_visits_rows.metric_time__day DESC
-        , fct_visits_rows.visit__referrer_id
+      ORDER BY DATE_TRUNC('day', fct_visits.ds) DESC, fct_visits.referrer_id
     ) AS mf_internal_uuid__row_number
-  FROM fct_visits_rows
+  FROM ***************************.fct_visits
   INNER JOIN (
     -- Read Elements From Semantic Model 'buys_source'
     SELECT
       DATE_TRUNC('day', ds) AS metric_time__day
       , user_id AS "user"
       , 1 AS __buys
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
-    ON fct_visits_rows."user" = fct_buys_rows."user"
-      AND fct_visits_rows.metric_time__day <= fct_buys_rows.metric_time__day
-      AND fct_visits_rows.metric_time__day > DATEADD(day, -7, fct_buys_rows.metric_time__day)
+    ON fct_visits.user_id = fct_buys_rows."user"
+      AND DATE_TRUNC('day', fct_visits.ds) <= fct_buys_rows.metric_time__day
+      AND DATE_TRUNC('day', fct_visits.ds) > DATEADD(day, -7, fct_buys_rows.metric_time__day)
 )
 
 , buys_by_day_and_referrer_id AS (
@@ -63,17 +52,14 @@ WITH fct_visits_rows AS (
 
 , visits_and_buys_by_day_and_referrer_id AS (
   SELECT
-    COALESCE(visits_by_day_and_referrer_id.metric_time__day, buys_by_day_and_referrer_id.metric_time__day) AS metric_time__day
-    , COALESCE(visits_by_day_and_referrer_id.visit__referrer_id, buys_by_day_and_referrer_id.visit__referrer_id) AS visit__referrer_id
+    metric_time__day
+    , visit__referrer_id
     , MAX(visits_by_day_and_referrer_id.__visits) AS __visits
     , MAX(buys_by_day_and_referrer_id.__buys) AS __buys
   FROM visits_by_day_and_referrer_id
   FULL OUTER JOIN buys_by_day_and_referrer_id
-    ON visits_by_day_and_referrer_id.visit__referrer_id = buys_by_day_and_referrer_id.visit__referrer_id
-      AND visits_by_day_and_referrer_id.metric_time__day = buys_by_day_and_referrer_id.metric_time__day
-  GROUP BY
-    COALESCE(visits_by_day_and_referrer_id.metric_time__day, buys_by_day_and_referrer_id.metric_time__day)
-    , COALESCE(visits_by_day_and_referrer_id.visit__referrer_id, buys_by_day_and_referrer_id.visit__referrer_id)
+    USING (visit__referrer_id, metric_time__day)
+  GROUP BY metric_time__day, visit__referrer_id
 )
 
 SELECT

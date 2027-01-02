@@ -29,5 +29,5 @@ WITH revenue_by_day_and_year AS (
 
 SELECT DISTINCT
   metric_time__year
-  , AVG(__revenue) OVER (PARTITION BY metric_time__year) AS trailing_2_months_revenue
+  , AVG(CAST(__revenue AS DOUBLE PRECISION)) OVER (PARTITION BY metric_time__year) AS trailing_2_months_revenue
 FROM revenue_by_day_and_year_2

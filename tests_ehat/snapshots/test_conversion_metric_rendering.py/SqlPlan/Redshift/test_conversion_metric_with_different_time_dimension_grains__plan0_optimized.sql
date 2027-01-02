@@ -4,50 +4,41 @@ docstring:
   Test rendering a query against a conversion metric.
 sql_engine: Redshift
 ---
-WITH fct_visits_rows AS (
+WITH overall_visits AS (
   -- Read Elements From Semantic Model 'visits_source'
   SELECT
-    DATE_TRUNC('day', ds) AS metric_time__day
-    , DATE_TRUNC('month', ds) AS metric_time__month
-    , user_id AS "user"
-    , 1 AS __visits
+    SUM(1) AS __visits
   FROM ***************************.fct_visits
 )
 
-, overall_visits AS (
-  SELECT
-    SUM(__visits) AS __visits
-  FROM fct_visits_rows
-)
-
-, fct_visits_with_fct_buys AS (
+, fct_buys_with_fct_visits AS (
   -- Number the base events of each conversion, starting with the latest one
   SELECT
     fct_buys_rows.__buys_month
     , ROW_NUMBER() OVER (
       PARTITION BY fct_buys_rows.mf_internal_uuid
-      ORDER BY fct_visits_rows.metric_time__day DESC
+      ORDER BY DATE_TRUNC('day', fct_visits.ds) DESC
     ) AS mf_internal_uuid__row_number
-  FROM fct_visits_rows
+  FROM ***************************.fct_visits
   INNER JOIN (
     -- Read Elements From Semantic Model 'buys_source'
     SELECT
       DATE_TRUNC('month', ds_month) AS metric_time__month
       , user_id AS "user"
       , 1 AS __buys_month
-      , CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS mf_internal_uuid
+      , ROW_NUMBER() OVER () AS mf_internal_uuid
     FROM ***************************.fct_buys
   ) fct_buys_rows
-    ON fct_visits_rows."user" = fct_buys_rows."user"
-      AND fct_visits_rows.metric_time__month <= fct_buys_rows.metric_time__month
-      AND fct_visits_rows.metric_time__month > DATEADD(month, -1, fct_buys_rows.metric_time__month)
+    ON fct_visits.user_id = fct_buys_rows."user"
+      AND DATE_TRUNC('month', fct_visits.ds) <= fct_buys_rows.metric_time__month
+      AND DATE_TRUNC('month', fct_visits.ds) > DATEADD(month, -1, fct_buys_rows.metric_time__month)
 )
 
 , overall_buys_month AS (
   -- Find conversions for user within the range of 1 month
   SELECT
     SUM(__buys_month) AS __buys_month
-  FROM fct_visits_with_fct_buys
+  FROM fct_buys_with_fct_visits
   WHERE mf_internal_uuid__row_number = 1
 )
 

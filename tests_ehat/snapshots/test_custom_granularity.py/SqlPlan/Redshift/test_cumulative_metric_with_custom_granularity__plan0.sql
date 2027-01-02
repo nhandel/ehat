@@ -10,7 +10,7 @@ FROM (
   -- Window Function for Metric Re-aggregation
   SELECT DISTINCT
     subq_10.metric_time__alien_day
-    , AVG(subq_10.trailing_2_months_revenue) OVER (
+    , AVG(CAST(subq_10.trailing_2_months_revenue AS DOUBLE PRECISION)) OVER (
       PARTITION BY subq_10.metric_time__alien_day
     ) AS trailing_2_months_revenue
   FROM (

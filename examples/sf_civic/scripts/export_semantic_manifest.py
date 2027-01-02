@@ -48,11 +48,12 @@ def add_default_paths(manifest: dict[str, Any], decisions: dict[str, Any]) -> No
         metrics[metric_name]["default_paths"] = default_paths
 
 
-def add_calculated_dimensions(manifest: dict[str, Any], model_name_to_dimensions: dict[str, Any]) -> None:
-    """Add dimensions with an `aggregation` to the semantic models. Fails for a model that doesn't exist."""
+def add_calculated_dimensions(manifest: dict[str, Any], model_name_to_elements: dict[str, Any]) -> None:
+    """Add dimensions with a `measure`, and the new measures, to the semantic models. Fails for a model that doesn't exist."""
     semantic_models = {semantic_model["name"]: semantic_model for semantic_model in manifest["semantic_models"]}
-    for model_name, dimensions in model_name_to_dimensions.items():
-        semantic_models[model_name]["dimensions"] += dimensions
+    for model_name, elements in model_name_to_elements.items():
+        semantic_models[model_name]["measures"] += elements.get("measures", [])
+        semantic_models[model_name]["dimensions"] += elements["dimensions"]
 
 
 def render(manifest: dict[str, Any]) -> str:

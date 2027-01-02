@@ -163,7 +163,6 @@ from ehat_semantic_interfaces.references import (
 from ehat_semantic_interfaces.type_enums import (
     AggregationType,
     ConversionCalculationType,
-    DimensionAggregationType,
     MetricType,
     PeriodAggregation,
     TimeGranularity,
@@ -1710,15 +1709,14 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         )
 
     def _get_any_dimension_specs(self, instance_set: InstanceSet) -> Sequence[DimensionSpec]:
-        """Return the dimensions that say if there's a row, e.g. `is_gift` with `{per: order, agg: any}`."""
+        """Return the dimensions that say if there's a row, e.g. `is_gift` with `agg: any`."""
         lookup = self._semantic_manifest_lookup.aggregated_dimension_lookup
         return tuple(
             instance.spec
             for instance in instance_set.dimension_instances
             for element in instance.defined_from
             if (aggregated_dimension := lookup.find_for_element(element)) is not None
-            and aggregated_dimension.dimension.aggregation is not None
-            and aggregated_dimension.dimension.aggregation.agg is DimensionAggregationType.ANY
+            and aggregated_dimension.measure.agg is AggregationType.ANY
         )
 
     @staticmethod
@@ -1740,7 +1738,9 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         )
 
     def _create_data_set_converter(self) -> SemanticModelToDataSetConverter:
-        return SemanticModelToDataSetConverter(self._column_association_resolver, self._semantic_manifest_lookup)
+        return SemanticModelToDataSetConverter(
+            self._column_association_resolver, self._semantic_manifest_lookup, self._engine_features
+        )
 
     def _apply_exists_filters(
         self, select_node: SqlSelectStatementNode, filter_specs: Sequence[WhereFilterSpec]
@@ -2475,7 +2475,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
             aggregated_dimension = self._semantic_manifest_lookup.aggregated_dimension_lookup.find_for_element(
                 join.element_reference
             )
-            assert aggregated_dimension is not None, f"{join} isn't for a dimension with an aggregation"
+            assert aggregated_dimension is not None, f"{join} isn't for a dimension with a measure"
             key_instance = reference_to_key_instance[join.entity_reference]
             join_desc, result = converter.join_aggregated_dimension(
                 aggregated_dimension,

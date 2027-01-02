@@ -11,15 +11,13 @@ from _pytest.fixtures import FixtureRequest
 from ehat_semantics.model.semantic_manifest_lookup import SemanticManifestLookup
 from ehat_semantics.test_helpers.config_helpers import EhatTestConfiguration
 from ehat_semantics.toolkit.ehat_logging.pretty_print import PrettyFormatDictOption, ehat_pformat_dict
-from sqlalchemy import create_engine
 
 from ehat.dataflow.optimizer.dataflow_optimizer_factory import DataflowPlanOptimization
 from ehat.engine.ehat_engine import EhatEngine, EhatExplainResult, EhatQueryRequest
 from ehat.protocols.sql_client import SqlClient, SqlEngine
+from ehat.protocols.sql_engine_features import SqlEngineFeatures
 from ehat.sql.optimizer.optimization_levels import SqlOptimizationLevel
-from ehat.sql.render.redshift import RedshiftSqlPlanRenderer
 from tests_ehat.fixtures.manifest_fixtures import EhatEngineTestFixture, SemanticManifestSetup
-from tests_ehat.fixtures.sql_clients.sqlalchemy_ddl_client import SqlAlchemyDDLSqlClient
 from tests_ehat.snapshot_utils import assert_str_snapshot_equal
 
 logger = logging.getLogger(__name__)
@@ -34,44 +32,17 @@ def test_default_optimizations() -> None:
     """All dataflow plan optimizations are applied to a query by default on an engine that they were tested on."""
     if EhatQueryRequest.create(metric_names=("bookings",)).dataflow_plan_optimizations is not None:
         pytest.fail("A request should leave the choice of optimizations to the engine")
-    engine_to_optimizations = {
-        engine: DataflowPlanOptimization.default_optimizations(engine.features) for engine in SqlEngine
-    }
-    expected = {engine: frozenset(DataflowPlanOptimization) for engine in SqlEngine}
-    expected[SqlEngine.REDSHIFT] = frozenset((DataflowPlanOptimization.SOURCE_SCAN,))
-    if engine_to_optimizations != expected:
-        pytest.fail(f"Unexpected default optimizations: {engine_to_optimizations}")
+    for engine in SqlEngine:
+        optimizations = DataflowPlanOptimization.default_optimizations(engine.features)
+        if optimizations != DataflowPlanOptimization.all_optimizations():
+            pytest.fail(f"Unexpected default optimizations for {engine}: {optimizations}")
 
 
-def test_explain_on_an_untested_engine(simple_semantic_manifest_lookup: SemanticManifestLookup) -> None:
-    """A query on Redshift only gets the optimizations that are applied by default there."""
-    # The queries aren't run, so any database will do.
-    duckdb_engine = create_engine("duckdb://")
-    redshift_client = SqlAlchemyDDLSqlClient(
-        engine=duckdb_engine,
-        sql_engine_type=SqlEngine.REDSHIFT,
-        sql_plan_renderer=RedshiftSqlPlanRenderer(),
-        dry_run_engine=duckdb_engine,
-    )
-    engine = EhatEngine(semantic_manifest_lookup=simple_semantic_manifest_lookup, sql_client=redshift_client)
-    default_sql, source_scan_sql, all_sql = (
-        engine.explain(
-            EhatQueryRequest.create(
-                metric_names=("trailing_2_months_revenue",),
-                group_by_names=("metric_time",),
-                dataflow_plan_optimizations=optimizations,
-            )
-        ).sql_statement.sql
-        for optimizations in (
-            None,
-            frozenset((DataflowPlanOptimization.SOURCE_SCAN,)),
-            DataflowPlanOptimization.all_optimizations(),
-        )
-    )
-    if default_sql != source_scan_sql:
-        pytest.fail(f"Expected:\n{source_scan_sql}\nbut got:\n{default_sql}")
-    if default_sql == all_sql:
-        pytest.fail(f"The other optimizations should change this query, or the test checks nothing:\n{all_sql}")
+def test_default_optimizations_of_an_untested_engine() -> None:
+    """A new engine only gets the optimization that MetricFlow has, until the others were tested on it."""
+    optimizations = DataflowPlanOptimization.default_optimizations(SqlEngineFeatures())
+    if optimizations != frozenset((DataflowPlanOptimization.SOURCE_SCAN,)):
+        pytest.fail(f"Unexpected default optimizations: {optimizations}")
 
 
 def test_concurrent_explain_consistency(

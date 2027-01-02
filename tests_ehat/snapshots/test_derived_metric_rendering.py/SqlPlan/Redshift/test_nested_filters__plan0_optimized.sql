@@ -11,25 +11,25 @@ WITH fct_bookings_rows AS (
     , is_instant AS booking__is_instant
     , 1 AS __bookings
     , booking_value AS __average_booking_value
-    , booking_value AS __booking_value
   FROM ***************************.fct_bookings
 )
 
 , overall_fct_bookings AS (
   SELECT
-    AVG(fct_bookings_rows.__average_booking_value) AS average_booking_value
+    AVG(CAST(fct_bookings_rows.__average_booking_value AS DOUBLE PRECISION)) AS average_booking_value
     , SUM(fct_bookings_rows.__bookings) AS bookings
   FROM fct_bookings_rows
-  LEFT OUTER JOIN ***************************.dim_listings_latest
+  INNER JOIN ***************************.dim_listings_latest
     ON fct_bookings_rows.listing = dim_listings_latest.listing_id
   WHERE dim_listings_latest.is_lux AND fct_bookings_rows.booking__is_instant
 )
 
 , overall_booking_value AS (
+  -- Read Elements From Semantic Model 'bookings_source'
   SELECT
-    SUM(__booking_value) AS booking_value
-  FROM fct_bookings_rows
-  WHERE booking__is_instant
+    SUM(booking_value) AS booking_value
+  FROM ***************************.fct_bookings
+  WHERE is_instant
 )
 
 SELECT

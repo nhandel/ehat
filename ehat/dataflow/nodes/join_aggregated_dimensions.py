@@ -29,7 +29,7 @@ class AggregatedDimensionJoin:
 
 @dataclass(frozen=True, eq=False)
 class JoinAggregatedDimensionsNode(DataflowPlanNode):
-    """Add dimensions with an `aggregation` to rows that have the key of the entity. e.g. `order__is_gift` to items.
+    """Add dimensions with a `measure` to rows that have the key of the entity. e.g. `order__is_gift` to items.
 
     There is one value for each entity, so this keeps the rows as they are. It never adds the entities that only the joined
     rows have, such as an order that is in the tags but not in the items.

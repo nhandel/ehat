@@ -76,7 +76,8 @@ class SqlEngineConnectionParameterSet:
             url_str=url_str,
             dialect=dialect,
             driver=driver,
-            username=parsed_url.username,
+            # A `:` in the name is written as `%3A`, e.g. for the Redshift user `IAMR:role`.
+            username=urllib.parse.unquote(parsed_url.username) if parsed_url.username is not None else None,
             password=parsed_url.password,
             hostname=parsed_url.hostname,
             port=parsed_url.port,

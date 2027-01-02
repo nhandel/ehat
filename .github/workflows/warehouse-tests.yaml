@@ -1,11 +1,11 @@
-# BigQuery and Snowflake only run in the cloud and cost money, so these tests don't run for pull requests. They run on a
+# BigQuery, Snowflake and Redshift only run in the cloud and cost money, so these tests don't run for pull requests. They run on a
 # schedule, and with "Run workflow" in the Actions tab. See CONTRIBUTING.md.
-name: BigQuery and Snowflake Tests
+name: BigQuery, Snowflake and Redshift Tests
 on:
   schedule:
     # BigQuery, each day. The daily limit starts again at midnight in California, which is 7:00 or 8:00 UTC.
     - cron: "17 9 * * *"
-    # Snowflake, each Sunday.
+    # Snowflake and Redshift, each Sunday.
     - cron: "17 10 * * 0"
   workflow_dispatch:
     inputs:
@@ -13,10 +13,11 @@ on:
         description: "Warehouse"
         type: choice
         options:
-          - both
+          - all
           - bigquery
           - snowflake
-        default: both
+          - redshift
+        default: all
       tests:
         description: "Only tests with this in their name, such as: offset or conversion. Leave it empty for all tests"
         type: string
@@ -30,6 +31,7 @@ concurrency:
   group: warehouse-tests
 
 env:
+  WORKGROUP: ehat-tests
   TESTS: ${{ inputs.tests }}
   # Pytest reads its options from here. As an argument in a command, the text would be run by the shell.
   PYTEST_ADDOPTS: "-k '${{ inputs.tests }}'"
@@ -37,7 +39,7 @@ env:
 jobs:
   bigquery:
     name: ehat Tests (BigQuery)
-    if: ${{ inputs.warehouse != 'snowflake' && github.event.schedule != '17 10 * * 0' }}
+    if: ${{ github.event.schedule == '17 9 * * *' || inputs.warehouse == 'all' || inputs.warehouse == 'bigquery' }}
     runs-on: ubuntu-latest
     environment: warehouses
     timeout-minutes: 30
@@ -64,7 +66,7 @@ jobs:
 
   snowflake:
     name: ehat Tests (Snowflake)
-    if: ${{ inputs.warehouse != 'bigquery' && github.event.schedule != '17 9 * * *' }}
+    if: ${{ github.event.schedule == '17 10 * * 0' || inputs.warehouse == 'all' || inputs.warehouse == 'snowflake' }}
     runs-on: ubuntu-latest
     environment: warehouses
     timeout-minutes: 30
@@ -88,3 +90,106 @@ jobs:
                 {"hatch_project_directory": ".", "hatch_environment_name": "snowflake-env"}
               ]
             }
+
+  redshift:
+    name: ehat Tests (Redshift)
+    if: ${{ github.event.schedule == '17 10 * * 0' || inputs.warehouse == 'all' || inputs.warehouse == 'redshift' }}
+    runs-on: ubuntu-latest
+    environment: warehouses
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # AWS checks GitHub's token for this job and returns a login for an hour, so there is no AWS key to store.
+      id-token: write
+    steps:
+      # Anything else could add options for pytest, and some of those run commands that can read the keys.
+      - name: Check that the text to select tests only has letters, digits, underscores and spaces
+        run: '[[ "$TESTS" =~ ^[A-Za-z0-9_\ ]*$ ]]'
+
+      - name: Check-out the repo
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # actions/checkout@v4
+
+      - name: Log in to AWS
+        id: login
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ secrets.REDSHIFT_ROLE }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          # Don't hand the login to the packages and tests after the next step. They could still ask GitHub for a new one,
+          # since `id-token` is for the whole job. It can only change this one Redshift and its firewall, and log in to its database.
+          output-env-credentials: false
+          output-credentials: true
+
+      # Redshift has a public address only during a run, because AWS charges for it by the hour. Only this runner can connect.
+      - name: Open Redshift for this runner
+        id: open
+        env:
+          AWS_REGION: us-east-1
+          AWS_ACCESS_KEY_ID: ${{ steps.login.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.login.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.login.outputs.aws-session-token }}
+        run: |
+          workgroup() { aws redshift-serverless get-workgroup --workgroup-name "$WORKGROUP" --output text --query "workgroup.$1"; }
+          ip=$(curl --fail --silent https://checkip.amazonaws.com)
+          aws ec2 authorize-security-group-ingress --group-id "$(workgroup 'securityGroupIds[0]')" \
+            --protocol tcp --port 5439 --cidr "$ip/32" > /dev/null
+          aws redshift-serverless update-workgroup --workgroup-name "$WORKGROUP" --publicly-accessible > /dev/null
+          host=$(workgroup endpoint.address)
+          echo "::add-mask::$host"
+          timeout 600 bash -c "until nc -z -w 5 $host 5439; do sleep 5; done"
+          read -r user password < <(aws redshift-serverless get-credentials --workgroup-name "$WORKGROUP" --db-name ehat \
+            --duration-seconds 3600 --output text --query '[dbUser, dbPassword]')
+          echo "::add-mask::$password"
+          echo "url=redshift://${user/:/%3A}@$host:5439/ehat" >> "$GITHUB_OUTPUT"
+          echo "password=$password" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/run-ehat-tests
+        with:
+          ehat_sql_engine_url: ${{ steps.open.outputs.url }}
+          ehat_sql_engine_password: ${{ steps.open.outputs.password }}
+          make-target: "test-redshift"
+          parallelism: "8"
+          hatch-environment-cache-config-json: >-
+            {
+              "configs": [
+                {"hatch_project_directory": ".", "hatch_environment_name": "redshift-env"}
+              ]
+            }
+
+  close-redshift:
+    # A job of its own, so that it also runs if the other one is cancelled, takes too long or loses its computer.
+    name: Close Redshift
+    needs: redshift
+    if: ${{ always() && needs.redshift.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    environment: warehouses
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - name: Log in to AWS
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ secrets.REDSHIFT_ROLE }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      # Only these tests use this firewall, so all of its rules are from this run or from one that couldn't clean up.
+      - name: Remove the firewall rules
+        run: |
+          group=$(aws redshift-serverless get-workgroup --workgroup-name "$WORKGROUP" --output text \
+            --query 'workgroup.securityGroupIds[0]')
+          rules=$(aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$group" --output text \
+            --query 'SecurityGroupRules[?!IsEgress].SecurityGroupRuleId')
+          for rule in $rules; do
+            aws ec2 revoke-security-group-ingress --group-id "$group" --security-group-rule-ids "$rule" > /dev/null
+          done
+
+      - name: Remove the public address
+        if: always()
+        run: |
+          # This is rejected while Redshift still handles an earlier change, e.g. if the run was cancelled early.
+          close() { aws redshift-serverless update-workgroup --workgroup-name "$WORKGROUP" --no-publicly-accessible; }
+          for _ in $(seq 30); do close > /dev/null && exit 0; sleep 15; done
+          exit 1

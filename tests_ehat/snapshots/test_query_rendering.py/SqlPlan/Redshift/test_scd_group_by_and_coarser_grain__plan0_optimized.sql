@@ -15,7 +15,7 @@ FROM (
     , 1 AS __family_bookings
   FROM ***************************.fct_bookings
 ) fct_bookings_rows
-LEFT OUTER JOIN ***************************.dim_listings
+INNER JOIN ***************************.dim_listings
   ON fct_bookings_rows.listing = dim_listings.listing_id
     AND fct_bookings_rows.metric_time__day >= dim_listings.active_from
     AND (

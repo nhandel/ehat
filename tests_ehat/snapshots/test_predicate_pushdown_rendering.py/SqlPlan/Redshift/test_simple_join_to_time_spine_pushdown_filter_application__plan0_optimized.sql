@@ -11,7 +11,7 @@ SELECT
   , bookings_join_to_time_spine_by_day_and_more.booking__is_instant
   , bookings_join_to_time_spine_by_day_and_more.__bookings_join_to_time_spine AS bookings_join_to_time_spine
 FROM ***************************.mf_time_spine
-LEFT OUTER JOIN (
+INNER JOIN (
   -- Read Elements From Semantic Model 'bookings_source'
   SELECT
     DATE_TRUNC('day', ds) AS metric_time__day

@@ -84,7 +84,7 @@ class _TopLevelDimensionChecker:
         for names, dimensions in find_dimensions_of_entities(semantic_models).items():
             definitions[names].extend((semantic_model.name, dimension) for semantic_model, dimension in dimensions)
         for aggregated_dimension in find_aggregated_dimensions(semantic_models):
-            definitions[(aggregated_dimension.entity_name, aggregated_dimension.dimension.name)].append(
+            definitions[(aggregated_dimension.entity.name, aggregated_dimension.dimension.name)].append(
                 (aggregated_dimension.semantic_model.name, aggregated_dimension.dimension)
             )
         self._definitions: Mapping[Tuple[str, str], Sequence[Tuple[str, Dimension]]] = definitions
@@ -165,7 +165,7 @@ class _TopLevelDimensionChecker:
             ((model_name, input_dimension),) = definitions
             if input_dimension.type is not DimensionType.CATEGORICAL:
                 yield f"`{input_name}` is a time, which can't be an input yet. Use a categorical dimension."
-            if (entity_name, model_name) in self._names_without_key and input_dimension.aggregation is None:
+            if (entity_name, model_name) in self._names_without_key and input_dimension.measure is None:
                 yield (
                     f"`{input_name}` is in semantic model `{model_name}`, which has `primary_entity: {entity_name}` without a "
                     f"column for it. Add it to its `entities`, with the column in `expr`."

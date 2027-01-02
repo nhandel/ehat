@@ -6,5 +6,5 @@ sql_engine: Redshift
 ---
 -- Test Generate UUID Expression
 SELECT
-  CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR || '-' || CAST(RANDOM()*100000000 AS INT)::VARCHAR AS uuid
+  ROW_NUMBER() OVER () AS uuid
 FROM foo.bar a

@@ -6,29 +6,20 @@ docstring:
   BigQuery groups by the names of selected columns, so each grouped column has to be selected with a name of its own.
 sql_engine: Redshift
 ---
-WITH fct_bookings_rows AS (
-  -- Read Elements From Semantic Model 'bookings_source'
-  SELECT
-    DATE_TRUNC('day', ds) AS metric_time__day
-    , is_instant AS booking__is_instant
-    , guest_id AS __bookers
-  FROM ***************************.fct_bookings
-)
-
-, day_by_month_is_instant_and_has_no_rows AS (
+WITH day_by_month_is_instant_and_has_no_rows AS (
   -- Find the First Times of Each Period
   SELECT
     MIN(mf_time_spine.ds) AS metric_time__day
     , DATE_TRUNC('month', mf_time_spine.ds) AS metric_time__month
-    , fct_bookings_rows.booking__is_instant
-    , fct_bookings_rows.metric_time__day IS NULL AS _has_no_rows
+    , fct_bookings.is_instant AS booking__is_instant
+    , DATE_TRUNC('day', fct_bookings.ds) IS NULL AS _has_no_rows
   FROM ***************************.mf_time_spine
-  LEFT OUTER JOIN fct_bookings_rows
-    ON mf_time_spine.ds = fct_bookings_rows.metric_time__day
+  LEFT OUTER JOIN ***************************.fct_bookings
+    ON mf_time_spine.ds = DATE_TRUNC('day', fct_bookings.ds)
   GROUP BY
     DATE_TRUNC('month', mf_time_spine.ds)
-    , fct_bookings_rows.booking__is_instant
-    , fct_bookings_rows.metric_time__day IS NULL
+    , fct_bookings.is_instant
+    , DATE_TRUNC('day', fct_bookings.ds) IS NULL
 )
 
 , day_by_month AS (
@@ -40,10 +31,11 @@ WITH fct_bookings_rows AS (
 )
 
 , distinct_day AS (
+  -- Read Elements From Semantic Model 'bookings_source'
   SELECT
-    metric_time__day
-  FROM fct_bookings_rows
-  GROUP BY metric_time__day
+    DATE_TRUNC('day', ds) AS metric_time__day
+  FROM ***************************.fct_bookings
+  GROUP BY DATE_TRUNC('day', ds)
 )
 
 , day_by_month_and_row_time AS (
@@ -67,15 +59,15 @@ WITH fct_bookings_rows AS (
   SELECT
     day_by_month_and_row_time.metric_time__day
     , day_by_month_and_row_time.metric_time__month
-    , fct_bookings_rows.booking__is_instant
-    , COUNT(DISTINCT fct_bookings_rows.__bookers) AS every_two_days_bookers
+    , fct_bookings.is_instant AS booking__is_instant
+    , COUNT(DISTINCT fct_bookings.guest_id) AS every_two_days_bookers
   FROM day_by_month_and_row_time
-  INNER JOIN fct_bookings_rows
-    ON day_by_month_and_row_time.row_time = fct_bookings_rows.metric_time__day
+  INNER JOIN ***************************.fct_bookings
+    ON day_by_month_and_row_time.row_time = DATE_TRUNC('day', fct_bookings.ds)
   GROUP BY
     day_by_month_and_row_time.metric_time__day
     , day_by_month_and_row_time.metric_time__month
-    , fct_bookings_rows.booking__is_instant
+    , fct_bookings.is_instant
 )
 
 SELECT DISTINCT

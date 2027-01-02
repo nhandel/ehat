@@ -30,7 +30,7 @@ WITH revenue_by_day_and_week AS (
 , t2mr_by_week AS (
   SELECT DISTINCT
     metric_time__week
-    , AVG(__revenue) OVER (PARTITION BY metric_time__week) AS t2mr
+    , AVG(CAST(__revenue AS DOUBLE PRECISION)) OVER (PARTITION BY metric_time__week) AS t2mr
   FROM revenue_by_day_and_week_2
 )
 

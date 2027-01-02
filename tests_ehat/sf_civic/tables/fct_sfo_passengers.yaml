@@ -1,0 +1,37 @@
+# Airport passengers by month. Passengers who stay on the plane (Thru / Transit) don't count.
+table_snapshot:
+  table_name: fct_sfo_passengers
+  column_definitions:
+    - name: passenger_row_id
+      type: STRING
+    - name: activity_month
+      type: TIME
+    - name: airline_name
+      type: STRING
+    - name: geo_summary
+      type: STRING
+    - name: activity_type_code
+      type: STRING
+    - name: passenger_count
+      type: INT
+    - name: department_code
+      type: STRING
+    - name: operating_airline
+      type: STRING
+    - name: geo_region
+      type: STRING
+    - name: price_category_code
+      type: STRING
+    - name: terminal
+      type: STRING
+    - name: boarding_area
+      type: STRING
+    - name: is_matched_month
+      type: INT
+  rows:
+    - ["passengers_1", "2024-11-01", "Alaska Airlines", "Domestic", "Deplaned", "80", "AIR", "Alaska Airlines", "US", "Other", "Terminal 1", "B", "1"]
+    - ["passengers_2", "2025-01-01", "Alaska Airlines", "Domestic", "Deplaned", "100", "AIR", "Alaska Airlines", "US", "Other", "Terminal 1", "B", "1"]
+    - ["passengers_3", "2026-01-01", "Alaska Airlines", "Domestic", "Deplaned", "60", "AIR", "Alaska Airlines", "US", "Other", "Terminal 1", "B", "1"]
+    - ["passengers_4", "2026-01-01", "Alaska Airlines", "Domestic", "Enplaned", "70", "AIR", "Alaska Airlines", "US", "Other", "Terminal 1", "B", "1"]
+    - ["passengers_5", "2026-02-01", "Alaska Airlines", "Domestic", "Enplaned", "50", "AIR", "Alaska Airlines", "US", "Other", "Terminal 1", "B", "1"]
+    - ["passengers_6", "2026-01-01", "Alaska Airlines", "Domestic", "Thru / Transit", "9", "AIR", "Alaska Airlines", "US", "Other", "Terminal 1", "B", "1"]

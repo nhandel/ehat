@@ -17,7 +17,9 @@ FROM (
     -- Window Function for Metric Re-aggregation
     SELECT DISTINCT
       subq_9.metric_time__week
-      , AVG(subq_9.t2mr) OVER (PARTITION BY subq_9.metric_time__week) AS t2mr
+      , AVG(CAST(subq_9.t2mr AS DOUBLE PRECISION)) OVER (
+        PARTITION BY subq_9.metric_time__week
+      ) AS t2mr
     FROM (
       -- Compute Metrics via Expressions
       SELECT

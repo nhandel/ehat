@@ -251,7 +251,7 @@ FROM (
                   -- Aggregate Inputs for Simple Metrics
                   SELECT
                     subq_15.listing__user
-                    , AVG(subq_15.__average_booking_value) AS __average_booking_value
+                    , AVG(CAST(subq_15.__average_booking_value AS DOUBLE PRECISION)) AS __average_booking_value
                   FROM (
                     -- Select: ['__average_booking_value', 'listing__user']
                     SELECT

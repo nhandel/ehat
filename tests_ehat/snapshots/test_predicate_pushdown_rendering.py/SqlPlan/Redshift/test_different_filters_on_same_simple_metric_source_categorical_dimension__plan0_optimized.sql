@@ -15,6 +15,6 @@ sql_engine: Redshift
 -- Read Elements From Semantic Model 'bookings_source'
 SELECT
   DATE_TRUNC('day', ds) AS metric_time__day
-  , CAST(AVG(CASE WHEN is_instant THEN booking_value END) AS DOUBLE PRECISION) / CAST(NULLIF(MAX(booking_value), 0) AS DOUBLE PRECISION) AS instant_booking_fraction_of_max_value
+  , CAST(AVG(CAST(CASE WHEN is_instant THEN booking_value END AS DOUBLE PRECISION)) AS DOUBLE PRECISION) / CAST(NULLIF(MAX(booking_value), 0) AS DOUBLE PRECISION) AS instant_booking_fraction_of_max_value
 FROM ***************************.fct_bookings
 GROUP BY DATE_TRUNC('day', ds)

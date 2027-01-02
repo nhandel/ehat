@@ -99,7 +99,7 @@ class EntityRoleRule(SemanticManifestValidationRule[SemanticManifestT], Generic[
             for other_model in semantic_models
             for other_entity in other_model.entities
             if other_entity.is_linkable_entity_type
-        } | {dimension.entity_name for dimension in find_aggregated_dimensions(semantic_models)}
+        } | {dimension.entity.name for dimension in find_aggregated_dimensions(semantic_models)}
         if entity.name not in names_to_join_to:
             problem = "has a role, but no semantic model has a primary, unique or natural entity with that name."
             # e.g. `{name: buyer, role: user}` instead of `{name: user, role: buyer}`.

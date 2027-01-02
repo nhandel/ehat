@@ -4,25 +4,16 @@ docstring:
   Tests a query for a metric that filters by the same metric.
 sql_engine: Redshift
 ---
-WITH fct_bookings_rows AS (
+SELECT
+  COUNT(DISTINCT fct_bookings.guest_id) AS bookers
+FROM ***************************.fct_bookings
+LEFT OUTER JOIN (
   -- Read Elements From Semantic Model 'bookings_source'
   SELECT
     listing_id AS listing
-    , guest_id AS __bookers
+    , COUNT(DISTINCT guest_id) AS listing__bookers
   FROM ***************************.fct_bookings
-)
-
-, bookers_by_listing AS (
-  SELECT
-    listing
-    , COUNT(DISTINCT __bookers) AS listing__bookers
-  FROM fct_bookings_rows
-  GROUP BY listing
-)
-
-SELECT
-  COUNT(DISTINCT fct_bookings_rows.__bookers) AS bookers
-FROM fct_bookings_rows
-LEFT OUTER JOIN bookers_by_listing
-  ON fct_bookings_rows.listing = bookers_by_listing.listing
-WHERE COALESCE(bookers_by_listing.listing__bookers, CASE WHEN fct_bookings_rows.listing IS NULL THEN NULL ELSE 0 END) > 1.00
+  GROUP BY listing_id
+) bookers_by_listing
+  ON fct_bookings.listing_id = bookers_by_listing.listing
+WHERE COALESCE(bookers_by_listing.listing__bookers, CASE WHEN fct_bookings.listing_id IS NULL THEN NULL ELSE 0 END) > 1.00

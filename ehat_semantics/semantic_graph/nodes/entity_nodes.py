@@ -100,7 +100,7 @@ class ConfiguredEntityNode(SemanticGraphNode, Singleton):
 class AggregatedRowsNode(SemanticGraphNode, Singleton):
     """The rows of a semantic model with one row for each entity, e.g. the tags of each `order`.
 
-    It only leads to the dimensions with an `aggregation` for that entity. It's not a `ConfiguredEntityNode`, as that leads to
+    It only leads to the dimensions with a `measure` for that entity. It's not a `ConfiguredEntityNode`, as that leads to
     the rows themselves, which there can be in the same semantic model. e.g. the number of reports for the `manager` of an
     employee.
     """

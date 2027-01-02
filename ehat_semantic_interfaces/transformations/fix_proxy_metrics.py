@@ -8,6 +8,7 @@ from ehat_semantic_interfaces.implementations.semantic_manifest import (
     PydanticSemanticManifest,
 )
 from ehat_semantic_interfaces.protocols import ProtocolHint
+from ehat_semantic_interfaces.transformations.convert_count import ConvertCountToSumRule
 from ehat_semantic_interfaces.transformations.transform_rule import (
     SemanticManifestTransformRule,
 )
@@ -57,6 +58,8 @@ class FixProxyMetricsRule(ProtocolHint[SemanticManifestTransformRule[PydanticSem
                 logger.warning(f"Measure {metric.type_params.measure.name} not found")
                 continue
 
+            # Use the same expression for a count, whether a dimension uses the measure or not.
+            referenced_measure = ConvertCountToSumRule.convert_measure(referenced_measure)
             if metric.type_params.expr is not None and metric.type_params.expr not in [
                 referenced_measure.expr,
                 referenced_measure.name,
