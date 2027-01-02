@@ -149,7 +149,7 @@ semantic_model:
   defaults: {agg_time_dimension: returned_at}
   entities:
     - {name: return, type: primary, expr: return_id}
-    - {name: item, type: foreign, expr: item_id}
+    - {name: item, type: foreign, expr: item_id, default_path_to: [customer]}
     - {name: order, type: foreign, expr: new_order_id}
   measures:
     - {name: returns, expr: "1", agg: sum, create_metric: true}

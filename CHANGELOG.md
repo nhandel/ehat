@@ -44,6 +44,9 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Dimensions with an `aggregation`, which have one value for each entity that is calculated from many rows, such as whether an
   order has a gift tag, its latest status, or the first order of a customer. Define them in the model with the rows, e.g.
   `aggregation: {per: order, agg: any}`. They work for everything with the key of an order. See the README
+- A `dimension:` next to `metric:`, which is calculated from other dimensions of its entity, e.g. `order_kind` from whether an
+  order has a gift tag and its status. List them in `dimensions` and use their names in `expr`. SQL on the columns of a table
+  still goes in the model of that table. See the README
 - Group by `EACH(order__tags.tag_name)` to get a metric for the orders with each tag. An order counts once for each of its
   tags, so the rows can add up to more than the total. `overlapping_group_bys` of a result has the names of these columns. A
   query can have many of them, and two fields of the same table are about the same tag. `list_group_bys()` with metrics also
