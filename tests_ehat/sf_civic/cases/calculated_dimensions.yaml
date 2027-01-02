@@ -231,16 +231,16 @@
     about: "As in top_level_dimension."
 
 - name: top_level_dimension_for_previous_month
-  about: "Both places with payments have parking meters. txn_4 has no place, so that group is empty, also in the next month."
+  about: "Both places with payments have parking meters. txn_4 has no place, so the filter leaves it out, also for the next month."
   metrics: [parking_revenue_usd, parking_revenue_prev_month]
   group_by: [metric_time__month, geo__neighborhood__has_parking_meters]
+  where:
+    - "{{ Dimension('geo__neighborhood__has_parking_meters') }} IS NOT NULL"
   columns: [metric_time__month, geo__neighborhood__has_parking_meters, parking_revenue_usd, parking_revenue_prev_month]
   rows:
     - [2026-01-01, true, 15.5, null]
     - [2026-02-01, true, 4.25, 15.5]
-    - [2026-02-01, null, 1.25, null]
     - [2026-03-01, true, null, 4.25]
-    - [2026-03-01, null, null, 1.25]
   metricflow_v2:
     cause: converter
     about: "As in top_level_dimension."
