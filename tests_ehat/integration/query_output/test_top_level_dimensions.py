@@ -15,6 +15,7 @@ Items 1 and 2 are from order 1, and item 3 is from order 4. Item 4 has no order,
 
 from __future__ import annotations
 
+import datetime
 import logging
 import textwrap
 from collections.abc import Iterator, Sequence
@@ -26,11 +27,13 @@ from ehat_semantics.specs.query_param_implementations import DimensionOrEntityPa
 from ehat.engine.ehat_engine import EhatEngine, EhatQueryRequest
 from ehat.sql.optimizer.optimization_levels import SqlOptimizationLevel
 from tests_ehat.integration.conftest import IntegrationTestHelpers
-from tests_ehat.integration.query_output.test_exists_filters import _DAY_2, _check_rows, _create_engine, _Row
+from tests_ehat.integration.query_output.test_exists_filters import _DAY_2, _DAY_3, _check_rows, _create_engine, _Row
 
 logger = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.duckdb_only
+
+_DAY_4 = datetime.datetime(2020, 1, 4)
 
 _TABLES = {
     "tl_orders": """(VALUES
@@ -401,6 +404,19 @@ def engine(it_helpers: IntegrationTestHelpers) -> Iterator[EhatEngine]:
             (),
             (("low open", 10), ("high open", 20), ("low closed", 40), ("high none", 80), ("none closed", 160)),
         ),
+        # The dates of the orders change after the dimension is calculated.
+        (
+            ("revenue_day_before",),
+            ("metric_time__day", "order__urgency"),
+            (),
+            (
+                (_DAY_2, "low open", 10),
+                (_DAY_3, "high open", 20),
+                (_DAY_3, "low closed", 40),
+                (_DAY_4, "high none", 80),
+                (_DAY_4, "none closed", 160),
+            ),
+        ),
         (
             ("revenue", "quantity"),
             ("order__order_kind",),
@@ -529,6 +545,9 @@ def test_name_with_several_paths(it_helpers: IntegrationTestHelpers, engine: Eha
     for name in ("order__customer__customer_group", "account__customer__customer_group"):
         if name not in str(exception_info.value):
             pytest.fail(f"Expected {name} in: {exception_info.value}")
+    for name in ("customer__region", "customer__customer_group"):
+        if name in {dimension.dunder_name for dimension in other_engine.list_dimensions(["shipments"])}:
+            pytest.fail(f"{name} is listed, but it isn't clear which customer it means.")
 
 
 def test_input_that_is_not_available(engine: EhatEngine) -> None:
