@@ -26,11 +26,17 @@ _UNKNOWN_TO_PARSER = frozenset(
 _FUNCTIONS_WITH_MANY_ROWS = frozenset(("generate_subscripts", "regexp_split_to_table", "unlist", "unnest"))
 # These find a column by a text, e.g. `COLUMNS('status')` in DuckDB and `IDENTIFIER('status')` in Snowflake.
 _FUNCTIONS_WITH_COLUMN_NAMES = frozenset(("columns", "identifier"))
-# The names of each unit, e.g. `DD` and `DAYS` for `DAY`. The last ones aren't in the list of SQLGlot.
-_DATE_PART_TO_UNIT: Mapping[str, str] = {
-    **Dialect.DATE_PART_MAPPING,
-    **{unit: unit for unit in (*Dialect.DATE_PART_MAPPING.values(), "ISODOW", "ISOWEEK", "ISOYEAR")},
-}
+# The words for a unit of a date, e.g. `DAY`, `DD` and `DAYS`. SQLGlot doesn't have the ones in quotes here. The weekdays are for
+# BigQuery, e.g. `DATE_TRUNC(signup, WEEK(MONDAY))`.
+_DATE_PARTS = frozenset(
+    (
+        *Dialect.DATE_PART_MAPPING,
+        *Dialect.DATE_PART_MAPPING.values(),
+        *("DATE", "ISODOW", "ISOWEEK", "ISOYEAR", "JULIAN", "NANOSECONDS", "TIME", "TIMEZONE"),
+        *("YEARDAY", "YEAROFWEEK", "YEAROFWEEKISO"),
+        *("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"),
+    )
+)
 
 _INVALID_SQL = "It isn't valid SQL for one value."
 _HAS_SUBQUERY = (
@@ -175,13 +181,7 @@ def _find_problem_with_names(
     e.g. `DATE_TRUNC(status, MONTH)` is for BigQuery. For PostgreSQL, `MONTH` is a column there, but that only gives an error. So
     it's enough if all units make sense for one warehouse. Other names have to be fine for each of them.
     """
-    # A word before a `(` is a function, e.g. the second one in `DATEDIFF('day', status, status) + DAY(status)`.
-    words = frozenset(
-        token.text.upper()
-        for token, next_token in zip(tokens, (*tokens[1:], None))
-        if token.token_type is not TokenType.STRING
-        and (next_token is None or next_token.token_type is not TokenType.L_PAREN)
-    )
+    words = frozenset(token.text.upper() for token in tokens if token.token_type is not TokenType.STRING)
     possible_units = dict.fromkeys(_find_units(parsed_expr, words, input_names) for parsed_expr in parsed_exprs)
     problems = tuple(
         next((problem for problem in problems_of_dialects if problem is not None), None)
@@ -195,24 +195,16 @@ def _find_problem_with_names(
 
 
 def _find_units(parsed_expr: exp.Expression, words: FrozenSet[str], input_names: Sequence[str]) -> FrozenSet[str]:
-    """Return the words that are only units of a date here, e.g. `MONTH` in `DATE_TRUNC(status, MONTH)` for BigQuery."""
-    units = {
-        _DATE_PART_TO_UNIT.get(node.name.upper())
-        for node in parsed_expr.find_all(exp.Var, exp.Literal)
-        if _is_unit(node)
-    }
+    """Return the date parts that aren't columns here, e.g. `MONTH` in `DATE_TRUNC(status, MONTH)` for BigQuery."""
     unknown_columns = {
         column.name.upper() for column in parsed_expr.find_all(exp.Column) if column.name not in input_names
     }
-    return frozenset(
-        word for word in words.intersection(_DATE_PART_TO_UNIT) - unknown_columns if _DATE_PART_TO_UNIT[word] in units
-    )
+    return words.intersection(_DATE_PARTS) - unknown_columns
 
 
 def _is_unit(node: exp.Expression) -> bool:
-    return node.arg_key == "unit" or (
-        node.parent is not None and node.parent.key == "extract" and node.arg_key == "this"
-    )
+    # The second one is for `EXTRACT(MONTH FROM status)` and `WEEK(MONDAY)`.
+    return node.arg_key == "unit" or (node.parent is not None and node.parent.key in ("extract", "week", "weekstart"))
 
 
 def _find_problem_with_name(

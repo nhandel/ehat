@@ -834,13 +834,10 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         has_metric_in_full_join = any(
             target.join_type is SqlJoinType.FULL_OUTER and target.is_metric for target in node.join_targets
         )
-        # A LEFT JOIN next to them comes after all tables that add rows, so that it finds the values for each of their IDs.
-        has_full_join = any(target.join_type is SqlJoinType.FULL_OUTER for target in node.join_targets)
         for join_description in sorted(
             node.join_targets,
             key=lambda target: (
                 has_metric_in_full_join and target.join_type is SqlJoinType.CROSS_JOIN,
-                has_full_join and target.join_type is SqlJoinType.LEFT_OUTER,
                 has_metric_in_full_join and target.is_metric,
                 target.validity_window is not None,
             ),

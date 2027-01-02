@@ -1271,8 +1271,7 @@ class DataflowPlanBuilder:
                     spec
                     for calculation in calculations
                     for spec in calculation.input_specs
-                    if not find_source_node_recipe_input.simple_metric_input_specs
-                    and spec not in linkable_spec_set.dimension_specs
+                    if spec not in linkable_spec_set.dimension_specs
                 ),
             )
         )
@@ -1627,13 +1626,9 @@ class DataflowPlanBuilder:
         logger.debug(LazyFormat(lambda: f"Found {len(node_to_evaluation)} candidate source nodes."))
 
         if len(node_to_evaluation) > 0:
-            # Find evaluation with lowest number of joins. The ones that don't add rows can't change which table it is.
+            # Find evaluation with lowest number of joins.
             node_with_lowest_cost_plan = min(
-                node_to_evaluation,
-                key=lambda node: sum(
-                    join_recipe.join_type in (default_join_type, SqlJoinType.CROSS_JOIN)
-                    for join_recipe in node_to_evaluation[node].join_recipes
-                ),
+                node_to_evaluation, key=lambda node: len(node_to_evaluation[node].join_recipes)
             )
             evaluation = node_to_evaluation[node_with_lowest_cost_plan]
 

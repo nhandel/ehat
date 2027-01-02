@@ -286,6 +286,11 @@ _INPUT_NAMES = ("is_gift", "status", "n")
         "DATEDIFF(dd, n, status)",
         "DATEADD(month, 1, status)",
         "LAST_DAY(status, MONTH)",
+        # SQLGlot reads `WEEK` as a week from Sunday for BigQuery.
+        "DATE_TRUNC(status, WEEK)",
+        "DATE_TRUNC(status, WEEK(MONDAY))",
+        "DATE_DIFF(status, n, week(monday))",
+        "EXTRACT(DATE FROM status)",
         # The name of a type in the warehouse.
         "CAST(status AS order_status)",
     ),
@@ -353,6 +358,8 @@ def test_valid_expr(expr: str) -> None:
         "EXTRACT(priority FROM status)",
         "priority + INTERVAL 30 DAY",
         "CONCAT(status, month)",
+        "CONCAT(status, monday)",
+        "DATE_TRUNC(priority, WEEK(MONDAY))",
         "f(status, MONTH)",
         "status = 'it\\'s'",
         "",
@@ -415,7 +422,14 @@ def test_invalid_expr(expr: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "expr", ("DATE_TRUNC(status, DAY)", "DATE_TRUNC(day, status)", "DATE_TRUNC(status, DAY) || day")
+    "expr",
+    (
+        "DATE_TRUNC(status, DAY)",
+        "DATE_TRUNC(day, status)",
+        "DATE_TRUNC(status, DAY) || day",
+        # Only some warehouses have the unit first.
+        "DATEADD(month, 1, status) || DATE_TRUNC(status, day)",
+    ),
 )
 def test_input_with_the_name_of_a_unit(expr: str) -> None:
     """The unit is fine if it's an input too."""

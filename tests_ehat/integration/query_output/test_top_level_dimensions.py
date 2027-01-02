@@ -566,6 +566,19 @@ def engine(it_helpers: IntegrationTestHelpers) -> Iterator[EhatEngine]:
                 (None, "none closed"),
             ),
         ),
+        # Only the orders of the items are listed for each day, as without `order__urgency`.
+        (
+            (),
+            ("metric_time__day", "item__order", "order__urgency"),
+            ("{{ TimeDimension('metric_time', 'day') }} = '2020-01-01'",),
+            (
+                (_DAY_1, 1, "low open"),
+                (_DAY_1, 3, "low closed"),
+                (_DAY_1, 4, "high none"),
+                (_DAY_1, 99, "none none"),
+                (_DAY_1, None, None),
+            ),
+        ),
         # If the query has a field of the details itself, their orders are listed too, as without `order__urgency`.
         (
             (),
@@ -1060,6 +1073,6 @@ def test_units_of_dates(
         "    - {name: written_kind, type: categorical}\n    - {name: first_day, type: categorical, expr: ordered_at}\n",
     ).replace("  dimensions: [level]\n  expr: level\n", f'  dimensions: [first_day]\n  expr: "{expr}"\n')
     rows = _get_rows(_create_engine(it_helpers, yaml), it_helpers, ("revenue",), ("order__level_copy",), ())
-    revenue = {int(str(value)): float(str(amount)) for value, amount in rows}
+    revenue = {float(str(value)): float(str(amount)) for value, amount in rows}
     if revenue != expected_revenue:
         pytest.fail(f"Expected {expected_revenue}, got {rows}")
