@@ -123,8 +123,6 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Fix metrics with an `offset_window` that are grouped by a custom period. With a month or another standard period as well,
   the query could return no rows, several rows, or the value of another period. Shifts by months counted some days twice
 - Write the same SQL for a query no matter which queries the engine handled before it. An earlier query with the same metric in a filter could lead to SQL that calculates shared steps twice
-- Don't count NULL in a metric that has its own `agg: count` and a `measure` with `agg: count` and an `expr`. With 5 tags of
-  which 3 have a name, a count of `tag_name` was 5 until the manifest was saved and loaded again, and is 3 now
 - Return NULL for a total over no rows on ClickHouse, as on other engines, also if the column isn't `Nullable`.
   Previously, a sum was 0, an average was `nan`, the latest date was 1970-01-01, and `fill_nulls_with` had no effect
 - Group by the new name when a query renames a date in BigQuery, such as `metric_time__day` to `booked_on`. BigQuery rejected these queries

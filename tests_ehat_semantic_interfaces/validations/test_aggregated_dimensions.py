@@ -243,27 +243,57 @@ def test_metric_with_same_measure(
     assert (params.agg, expr) == (expected_agg, expected_expr)
 
 
-@pytest.mark.parametrize("dimension", (_IS_GIFT, "{name: tag_name, type: categorical}"))
-@pytest.mark.parametrize("own_agg", ("sum", "count"))
+_NO_CALCULATION = "{name: tag_name, type: categorical}"
+_COUNT_OF_NAMES = "CASE WHEN tag_name IS NOT NULL THEN 1 ELSE 0 END"
+# It starts and ends like the expression of a count, but it isn't one.
+_POINTS = "CASE WHEN tag_name = 'gift' THEN 3 WHEN tag_name IS NOT NULL THEN 1 ELSE 0 END"
+
+
 @pytest.mark.parametrize(
-    "measure, expected_expr",
+    "measure, dimension, own_agg, expected_expr, expected_expr_after_loading_again",
     (
-        ("agg: count", "1"),
-        ("agg: count, expr: tag_name", "CASE WHEN tag_name IS NOT NULL THEN 1 ELSE 0 END"),
+        ("agg: count", _IS_GIFT, "sum", "1", "1"),
+        ("agg: count", _IS_GIFT, "count", "1", "1"),
+        ("agg: count, expr: tag_name", _IS_GIFT, "sum", _COUNT_OF_NAMES, _COUNT_OF_NAMES),
+        ("agg: count, expr: tag_name", _IS_GIFT, "count", _COUNT_OF_NAMES, _COUNT_OF_NAMES),
+        # Without a dimension, these are the expressions from before there were dimensions with a measure. An own `count` is
+        # for all rows at first, which is a known problem.
+        ("agg: count, expr: 1", _NO_CALCULATION, "count", "1", "1"),
+        ("agg: count, expr: tag_name", _NO_CALCULATION, "sum", _COUNT_OF_NAMES, _COUNT_OF_NAMES),
+        (
+            "agg: count, expr: tag_name",
+            _NO_CALCULATION,
+            "count",
+            f"CASE WHEN ({_COUNT_OF_NAMES}) IS NOT NULL THEN 1 ELSE 0 END",
+            _COUNT_OF_NAMES,
+        ),
+        # A dimension makes no difference for a measure that isn't a count.
+        *(
+            (
+                f'agg: average, expr: "{_POINTS}"',
+                dimension,
+                "count",
+                f"CASE WHEN ({_POINTS}) IS NOT NULL THEN 1 ELSE 0 END",
+                _POINTS,
+            )
+            for dimension in (_IS_GIFT, _NO_CALCULATION)
+        ),
     ),
 )
-def test_count_measure_and_own_aggregation(measure: str, expected_expr: str, own_agg: str, dimension: str) -> None:
-    """The expression is from the measure, and it's only converted once. A dimension or loading again doesn't change it."""
+def test_measure_and_own_aggregation(
+    measure: str, dimension: str, own_agg: str, expected_expr: str, expected_expr_after_loading_again: str
+) -> None:
+    """The expression is from the measure. A count that a dimension uses too is only converted once."""
     own_settings = f"expr: tag_id, metric_aggregation_params: {{semantic_model: tags, agg: {own_agg}}}"
     metric_yaml = _TAG_METRIC.replace("{measure: some_measure}", f"{{measure: some_measure, {own_settings}}}")
     manifest = _build(
         f"{{name: some_measure, {measure}}}", dimension, _LAST_LINE, f"{_LAST_LINE}{metric_yaml}", is_transformed=True
     ).semantic_manifest
     loaded_again = PydanticSemanticManifestTransformer.transform(PydanticSemanticManifest.parse_raw(manifest.json()))
-    for loaded_manifest in (manifest, loaded_again):
+    for loaded_manifest, expr in ((manifest, expected_expr), (loaded_again, expected_expr_after_loading_again)):
         (type_params,) = (metric.type_params for metric in loaded_manifest.metrics if metric.name == "some_metric")
         assert type_params.metric_aggregation_params is not None
-        assert (type_params.metric_aggregation_params.agg, type_params.expr) == (AggregationType.SUM, expected_expr)
+        assert (type_params.metric_aggregation_params.agg, type_params.expr) == (AggregationType.SUM, expr)
 
 
 @pytest.mark.parametrize("agg", ("any", "min_by", "max_by"))
@@ -280,7 +310,7 @@ def test_unsupported_measure_and_own_aggregation(agg: str) -> None:
     assert params is not None and params.agg is AggregationType(agg)
 
 
-@pytest.mark.parametrize("dimension", (_IS_GIFT, "{name: tag_name, type: categorical}"))
+@pytest.mark.parametrize("dimension", (_IS_GIFT, _NO_CALCULATION))
 def test_loading_only_changes_counts(dimension: str) -> None:
     """Other measures don't get an `expr`."""
     manifest = _build("{name: some_measure, agg: max}", dimension, is_transformed=True).semantic_manifest

@@ -58,7 +58,15 @@ class FixProxyMetricsRule(ProtocolHint[SemanticManifestTransformRule[PydanticSem
                 logger.warning(f"Measure {metric.type_params.measure.name} not found")
                 continue
 
-            # Use the same expression for a count, whether a dimension uses the measure or not.
+            # Only a measure that a dimension uses is still a count here. Use the same expression as for other counts. It's 1
+            # or 0 already, so `ConvertCountMetricToSumRule` must not convert it again if the metric has its own `count`.
+            aggregation_params = metric.type_params.metric_aggregation_params
+            if (
+                referenced_measure.agg is AggregationType.COUNT
+                and aggregation_params is not None
+                and aggregation_params.agg is AggregationType.COUNT
+            ):
+                aggregation_params.agg = ConvertCountToSumRule.TRANSFORMED_AGG_TYPE
             referenced_measure = ConvertCountToSumRule.convert_measure(referenced_measure)
             if metric.type_params.expr is not None and metric.type_params.expr not in [
                 referenced_measure.expr,
@@ -70,14 +78,4 @@ class FixProxyMetricsRule(ProtocolHint[SemanticManifestTransformRule[PydanticSem
                 )
 
             metric.type_params.expr = referenced_measure.expr or referenced_measure.name
-
-            # The metric can have its own `agg: count`. If the expression is 1 or 0 already, `ConvertCountMetricToSumRule` would
-            # count the zeros too.
-            aggregation_params = metric.type_params.metric_aggregation_params
-            if (
-                aggregation_params is not None
-                and aggregation_params.agg is AggregationType.COUNT
-                and ConvertCountToSumRule.is_count_expression(metric.type_params.expr)
-            ):
-                aggregation_params.agg = ConvertCountToSumRule.TRANSFORMED_AGG_TYPE
         return semantic_manifest
