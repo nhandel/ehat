@@ -380,17 +380,27 @@ def test_invalid_expr(expr: str) -> None:
     "name, is_column",
     (
         *((name, True) for name in ("status", "current_status", "date", "comment", "format", "level", "escape_room")),
+        # Some warehouses reserve these, and give an error there.
+        *((name, True) for name in ("type", "tag", "percent", "rows", "check", "table")),
         # These are values.
         *((name, False) for name in ("true", "false", "null", "nan")),
         # These are functions.
         *(
             (name, False)
-            for name in ("user", "session_user", "system_user", "current_date", "current_schema", "sysdate")
+            for name in (
+                "user",
+                "session_user",
+                "system_user",
+                "current_date",
+                "current_role",
+                "current_schema",
+                "sysdate",
+            )
         ),
-        # These need quotes.
+        # These need quotes in all warehouses.
         *(
             (name, False)
-            for name in ("group", "end", "desc", "table", "check", "to", "default", "case", "distinct", "as")
+            for name in ("group", "order", "end", "desc", "to", "default", "case", "distinct", "as", "fetch")
         ),
     ),
 )

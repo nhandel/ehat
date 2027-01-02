@@ -15,8 +15,10 @@ logger = logging.getLogger(__name__)
 # The expression only has to be valid in one of these, as a manifest doesn't say which warehouse it's for. `None` is the general
 # one of SQLGlot.
 _DIALECTS = (None, "bigquery", "clickhouse", "databricks", "duckdb", "postgres", "redshift", "snowflake")
-# SQLGlot reads these as columns. They're a function of PostgreSQL and the numbers of ClickHouse.
-_UNKNOWN_TO_PARSER = frozenset(("system_user", "inf", "infinity", "nan"))
+# The ones with a list of reserved words in SQLGlot.
+_DIALECTS_WITH_RESERVED_WORDS = ("bigquery", "duckdb", "redshift")
+# SQLGlot reads these as columns. They're functions of PostgreSQL and the numbers of ClickHouse.
+_UNKNOWN_TO_PARSER = frozenset(("current_role", "system_user", "inf", "infinity", "nan"))
 
 _INVALID_SQL = "It isn't valid SQL for one value."
 _HAS_SUBQUERY = (
@@ -64,18 +66,19 @@ def find_unused_names(expr: str, input_names: Sequence[str]) -> Sequence[str]:
 
 
 def is_name_of_column(name: str) -> bool:
-    """Return whether all warehouses read the name without quotes as a column.
+    """Return whether the name can be used as a column without quotes.
 
-    e.g. `true` is a value, `user` is a function in PostgreSQL, and `group` needs quotes.
+    If a warehouse reads something else, the value would be wrong without an error. e.g. `true` is a value, and `user` is a
+    function in PostgreSQL. `group` needs quotes in all warehouses. `type` is fine, as only Redshift reserves it, and that gives
+    an error there.
     """
     if name in _UNKNOWN_TO_PARSER:
         return False
-    for dialect in _DIALECTS:
-        parsed_name = _parse(name, dialect)
-        # If a word is reserved, SQLGlot writes a column with that name in quotes.
-        if parsed_name is None or parsed_name.key != "column" or exp.column(name).sql(dialect=dialect) != name:
-            return False
-    return True
+    parsed_names = _parse_in_each_dialect(name)
+    if len(parsed_names) == 0 or any(parsed_name.key != "column" for parsed_name in parsed_names):
+        return False
+    # If a word is reserved, SQLGlot writes a column with that name in quotes.
+    return any(exp.column(name).sql(dialect=dialect) == name for dialect in _DIALECTS_WITH_RESERVED_WORDS)
 
 
 def _parse(expr: str, dialect: Optional[str]) -> Optional[exp.Expression]:

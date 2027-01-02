@@ -125,6 +125,7 @@ semantic_model:
     - {name: order, type: unique, expr: order_id}
   dimensions:
     - {name: priority, type: categorical}
+    - {name: type, type: categorical, expr: priority}
 ---
 semantic_model:
   name: order_levels
@@ -230,6 +231,14 @@ dimension:
   type: categorical
   dimensions: [priority, status]
   expr: "COALESCE(priority, 'none') || ' ' || COALESCE(status, 'none')"
+---
+# Redshift reserves the name of this input, and other warehouses don't.
+dimension:
+  name: type_in_capitals
+  entity: order
+  type: categorical
+  dimensions: [type]
+  expr: "CASE WHEN type = 'low' THEN 'LOW' ELSE UPPER(type) END"
 ---
 # All inputs are in the orders, so that there is nothing to join.
 dimension:
@@ -431,6 +440,7 @@ def engine(it_helpers: IntegrationTestHelpers) -> Iterator[EhatEngine]:
             (),
             (("low open", 10), ("high open", 20), ("low closed", 40), ("high none", 80), ("none closed", 160)),
         ),
+        (("revenue",), ("order__type_in_capitals",), (), (("LOW", 50), ("HIGH", 100), (None, 160))),
         # The dates of the orders change after the dimension is calculated, and before the orders are added up.
         (
             ("revenue_day_before",),

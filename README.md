@@ -234,7 +234,8 @@ Here, `status` is a column of the orders, and `is_gift` and `number_of_tags` are
 and in the filter of a metric.
 
 - `dimensions` lists the names that `expr` uses. They're categorical dimensions of the same entity, from any semantic model, and
-  each of them has one definition. The name can't be a word that SQL reserves, such as `user`, `group` or `type`.
+  each of them has one definition. The name can't be a value, a function or a keyword in SQL, such as `true`,
+  `user` or `group`.
 - `expr` can use any function that returns one value for one row. A name that isn't listed, a table in front of a name, a
   subquery, an aggregation and a window function are errors when the manifest is checked. If it's not clear whether a word is a
   column, that's an error too.
