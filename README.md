@@ -234,9 +234,12 @@ Here, `status` is a column of the orders, and `is_gift` and `number_of_tags` are
 and in the filter of a metric.
 
 - `dimensions` lists the names that `expr` uses. They're categorical dimensions of the same entity, from any semantic model, and
-  each of them has one definition.
-- `expr` can use any function for one row. A name that isn't listed, a table in front of a name, a subquery, an aggregation and
-  a window function are errors when the manifest is checked. If it's not clear whether a word is a column, that's an error too.
+  each of them has one definition. The name can't be a word that SQL reserves, such as `user`, `group` or `type`.
+- `expr` can use any function that returns one value for one row. A name that isn't listed, a table in front of a name, a
+  subquery, an aggregation and a window function are errors when the manifest is checked. If it's not clear whether a word is a
+  column, that's an error too.
+- The name has to be new for the entity. It can't be the name of another entity or a role either, as `order__customer` can
+  already be the key of the customer.
 - In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`.
 - As in the section above, a query without a metric lists the orders of the model where `order` is the primary entity.
 
