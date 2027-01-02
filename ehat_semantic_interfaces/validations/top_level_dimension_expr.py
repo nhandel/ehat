@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import logging
-from typing import List, Optional, Sequence
+from typing import Optional, Sequence
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
-from sqlglot.helper import ensure_list
 from sqlglot.tokens import Token, TokenType
 
 logger = logging.getLogger(__name__)
@@ -88,11 +87,10 @@ def _parse(expr: str, dialect: Optional[str]) -> Optional[exp.Expression]:
         return None
     if len(statements) != 1 or statements[0] is None:
         return None
-    # An `expr` can also end the `CASE` by itself, and go on with a `FROM` or a second value.
-    parts: List[exp.Expression] = [
-        part for parts_of_type in statements[0].args.values() if parts_of_type for part in ensure_list(parts_of_type)
-    ]
-    return parts[0].args.get("default") if len(parts) == 1 else None
+    # An `expr` can also end the `CASE` by itself, and go on with a second value or a `FROM`.
+    values = statements[0].expressions
+    has_other_parts = any(part for name, part in statements[0].args.items() if name != "expressions")
+    return values[0].args.get("default") if len(values) == 1 and not has_other_parts else None
 
 
 def _parse_in_each_dialect(expr: str) -> Sequence[exp.Expression]:
