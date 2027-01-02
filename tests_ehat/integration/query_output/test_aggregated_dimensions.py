@@ -1,4 +1,4 @@
-"""Tests dimensions of an order that are calculated from its tags, such as `{per: order, agg: any}`.
+"""Tests dimensions of an order that are calculated from its tags, such as `{measure: gift_tags, entity: order}`.
 
 `test_aggregations.py` has the other ways to calculate a value.
 
