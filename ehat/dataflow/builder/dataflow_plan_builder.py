@@ -1071,11 +1071,14 @@ class DataflowPlanBuilder:
             )
         )
         linkable_specs = required_linkable_specs.replace_custom_granularity_with_base_granularity()
-        dimension_calculations = self._dimension_calculator.create_calculations(linkable_specs)
-        if not dataflow_recipe:
+        # Values that are valid for a period are joined on the date of a metric.
+        if not dataflow_recipe or any(join_target.validity_window for join_target in dataflow_recipe.join_targets):
             dimension_specs_of_entities = (
                 *self._aggregated_dimension_joiner.select_specs(linkable_specs),
-                *(calculation.output_spec for calculation in dimension_calculations),
+                *(
+                    calculation.output_spec
+                    for calculation in self._dimension_calculator.create_calculations(linkable_specs)
+                ),
             )
             if dimension_specs_of_entities:
                 raise self._aggregated_dimension_joiner.create_no_join_error(dimension_specs_of_entities)
@@ -1093,10 +1096,12 @@ class DataflowPlanBuilder:
             distinct=query_spec.apply_group_by,
             aggregated_dimension_joins=self._aggregated_dimension_joiner.create_joins(
                 self._aggregated_dimension_joiner.select_specs(
-                    self._dimension_calculator.replace_with_inputs(linkable_specs, dimension_calculations)
+                    self._dimension_calculator.replace_with_inputs(
+                        linkable_specs, dataflow_recipe.dimension_calculations
+                    )
                 )
             ),
-            dimension_calculations=dimension_calculations,
+            dimension_calculations=dataflow_recipe.dimension_calculations,
         )
 
         if query_spec.min_max_only:
@@ -2630,7 +2635,7 @@ class DataflowPlanBuilder:
         # Historical dimensions are valid on the fact date. Resolve them before
         # replacing it with a cumulative window date or an offset date.
         join_targets: Sequence[JoinDescription] = source_node_recipe.join_targets
-        # If there are joins, these are added together with them, as the joins can have their inputs.
+        # These are always added together with the joins, as the joins can have their inputs.
         dimension_calculations = source_node_recipe.dimension_calculations
         # The dates that become balance dates when transactions are expanded to the dates that they count towards.
         balance_date_specs = base_required_agg_time_dimension_specs
@@ -2679,7 +2684,7 @@ class DataflowPlanBuilder:
             if not join_after_expansion:
                 join_targets = ()
                 dimension_calculations = ()
-        elif join_targets and (
+        elif (join_targets or dimension_calculations) and (
             source_calendars
             or input_offsets
             or (

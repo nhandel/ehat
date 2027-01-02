@@ -1,6 +1,7 @@
 """Check the errors and lists for the dimensions in `calculated_dimensions.yml` and `top_level_dimensions.yml`."""
 from __future__ import annotations
 
+import datetime
 import logging
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
@@ -10,13 +11,14 @@ from ehat_semantics.naming.linkable_spec_name import StructuredLinkableSpecName
 
 from ehat.compiler import EhatCompiler
 from ehat.compiler_models import ChangedDates, EhatQueryError
-from ehat.engine.ehat_engine import EhatEngine
+from ehat.engine.ehat_engine import EhatEngine, EhatQueryRequest
 from ehat.protocols.sql_client import SqlEngine
 from ehat_semantic_interfaces.implementations.elements.dimension import PydanticDimension
 from ehat_semantic_interfaces.implementations.filters.where_filter import (
     PydanticWhereFilter,
     PydanticWhereFilterIntersection,
 )
+from ehat_semantic_interfaces.implementations.metric import PydanticMetric
 from ehat_semantic_interfaces.implementations.saved_query import PydanticSavedQuery, PydanticSavedQueryQueryParams
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
 from ehat_semantic_interfaces.implementations.top_level_dimension import PydanticTopLevelDimension
@@ -25,6 +27,8 @@ from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
 from ehat_semantic_interfaces.type_enums import DimensionType
 from ehat_semantic_interfaces.validations.top_level_dimensions import TopLevelDimensionRule
 from ehat_semantic_interfaces.validations.validator_helpers import ValidationIssueLevel
+from tests_ehat.fixtures.manifest_fixtures import EhatEngineTestFixture
+from tests_ehat.fixtures.sql_clients.ddl_sql_client import SqlClientWithDDLMethods
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +198,65 @@ def test_changed_rows_of_inputs(
     assert f"{schema_name}.{table_name}" in {relation.relation for relation in compiled.referenced_relations}
 
 
+def _create_offset_metric(name: str, input_name: str) -> PydanticMetric:
+    return PydanticMetric.parse_obj(
+        {
+            "name": name,
+            "type": "derived",
+            "type_params": {
+                "expr": "day_before",
+                "metrics": [{"name": input_name, "alias": "day_before", "offset_window": "1 day"}],
+            },
+        }
+    )
+
+
+def test_filter_with_two_offsets(
+    sf_civic_engine: EhatEngine, ddl_sql_client: SqlClientWithDDLMethods, sf_civic_manifest: PydanticSemanticManifest
+) -> None:
+    """The filter uses the calculated value, also if the dates are moved twice. Nothing has to be joined for that value."""
+    manifest = sf_civic_manifest.copy(deep=True)
+    top_level_dimension = {
+        "name": "is_issued",
+        "entity": "permit",
+        "type": "categorical",
+        "dimensions": ["permit_status"],
+        "expr": "permit_status = 'issued'",
+    }
+    manifest.dimensions = [*manifest.dimensions, PydanticTopLevelDimension.parse_obj(top_level_dimension)]
+    (permits_filed,) = (metric for metric in manifest.metrics if metric.name == "permits_filed")
+    where_filter = PydanticWhereFilter(where_sql_template="{{ Dimension('permit__is_issued') }}")
+    manifest.metrics = [
+        *manifest.metrics,
+        permits_filed.copy(
+            deep=True,
+            update={
+                "name": "issued_permits",
+                "label": None,
+                "filter": PydanticWhereFilterIntersection(where_filters=[where_filter]),
+            },
+        ),
+        _create_offset_metric("issued_permits_day_before", "issued_permits"),
+        _create_offset_metric("issued_permits_2_days_before", "issued_permits_day_before"),
+    ]
+    result = (
+        EhatEngineTestFixture.from_parameters(ddl_sql_client, manifest)
+        .ehat_engine.query(
+            EhatQueryRequest.create(
+                metric_names=("issued_permits_2_days_before",), group_by_names=("metric_time__month",)
+            )
+        )
+        .result_df
+    )
+    assert result is not None
+    # The months of two days after they were filed: permit_0 in December, permit_1 and permit_2 in January, and permit_4 in
+    # February. permit_3 is from February too, but it isn't issued.
+    expected_rows = {
+        (datetime.datetime(year, month, 1), count) for year, month, count in ((2025, 12, 1), (2026, 1, 2), (2026, 2, 1))
+    }
+    assert {tuple(row) for row in result.rows} == expected_rows
+
+
 @pytest.mark.parametrize(
     "model_name, settings, message",
     (
@@ -301,7 +364,7 @@ def test_yaml_of_top_level_dimensions(sf_civic_manifest: PydanticSemanticManifes
         ({"dimensions": ["inspection_code"]}, "`inspection_code` isn't a dimension of `permit`"),
         ({"dimensions": ["proposed_use"]}, "`proposed_use` isn't clear"),
         ({"dimensions": ["filed_date"]}, "`filed_date` is a time"),
-        ({"dimensions": ["current_state"]}, "`current_state` can't be an input"),
+        ({"dimensions": ["user"]}, "`user` can't be an input"),
         ({"dimensions": ["current_state"]}, "Add it to its `entities`"),
         ({"expr": "{{ Dimension('permit_status') }}"}, "It can't have a template"),
         ({"expr": "permit_status = 'it\\'s'"}, "Write `''` for a quote"),
@@ -315,7 +378,7 @@ def test_yaml_of_top_level_dimensions(sf_civic_manifest: PydanticSemanticManifes
         ({"expr": '"permit_status"'}, "It can't have a name in quotes"),
         ({"expr": "permits.permit_status"}, "It can't have a name with a `.`"),
         ({"expr": "LEFT(permit_type_desc, 1)"}, "`permit_type_desc` isn't one of its `dimensions`"),
-        ({"expr": "permit_status = ?"}, "It can't have `?`"),
+        ({"expr": "permit_status = ?"}, "`?` isn't one of its `dimensions`"),
         # These are fine.
         ({"expr": "LEFT(CAST(permit_status AS VARCHAR), 1)::text IS DISTINCT FROM 'f'"}, None),
         ({"expr": "permit_status SIMILAR TO 'f%'"}, None),

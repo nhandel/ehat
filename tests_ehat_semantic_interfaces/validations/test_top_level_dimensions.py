@@ -15,7 +15,11 @@ from ehat_semantic_interfaces.parsing.dir_to_model import (
 from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
 from ehat_semantic_interfaces.type_enums import DimensionType
 from ehat_semantic_interfaces.validations.semantic_manifest_validator import SemanticManifestValidator
-from ehat_semantic_interfaces.validations.top_level_dimension_expr import find_expr_problem, find_unused_names
+from ehat_semantic_interfaces.validations.top_level_dimension_expr import (
+    find_expr_problem,
+    find_unused_names,
+    is_name_of_column,
+)
 from ehat_semantic_interfaces.validations.top_level_dimensions import TopLevelDimensionRule
 from ehat_semantic_interfaces.validations.validator_helpers import (
     SemanticManifestValidationException,
@@ -145,7 +149,14 @@ def test_definition() -> None:
         ("[is_gift, status]", "[is_gift, ordered_at]", "`ordered_at` is a time, which can't be an input yet."),
         ("[is_gift, status]", "[is_gift, order_kind]", "`order_kind` is also a top-level dimension"),
         ("[is_gift, status]", "[is_gift, archive]", "Add it to its `entities`, with the column in `expr`."),
-        ("[is_gift, status]", "[is_gift, user]", "some warehouses read it as a function"),
+        (
+            "[is_gift, status]",
+            "[is_gift, user]",
+            "`user` can't be an input, as not all warehouses read it as a column.",
+        ),
+        ("name: order_kind", "name: customer", "`order__customer` can already be the key of `customer`"),
+        ("name: order_kind", "name: buyer", "`order__buyer` can already be the key of `buyer`"),
+        ("name: order_kind", "name: order", "`order__order` can already be the key of `order`"),
         ("ELSE status", "ELSE priority", "`priority`"),
         ("is_gift THEN", "EXISTS(order__tags WHERE tag_name = 'gift') THEN", "It can't have a subquery."),
         ("ELSE status", "ELSE MAX(status)", "It can't have an aggregation"),
@@ -244,6 +255,18 @@ _INPUT_NAMES = ("is_gift", "status", "n")
         "n > -1.5",
         "NULLIF(status, '')",
         "UPPER(CAST(n AS text)) || status",
+        # The words in these belong to a function or an operator.
+        "substring(status from 1 for 2)",
+        "trim(leading 'o' from status)",
+        "OVERLAY(status PLACING 'a' FROM 1)",
+        "status AT TIME ZONE 'x'",
+        "DATE '2020-01-01'",
+        "INTERVAL '1 day'",
+        "CURRENT_DATE",
+        "status[1:2]",
+        "status ->> 'a'",
+        "DATE_TRUNC('day', CAST(status AS date))",
+        "DATEDIFF('day', n, status)",
     ),
 )
 def test_valid_expr(expr: str) -> None:
@@ -288,8 +311,6 @@ def test_valid_expr(expr: str) -> None:
         "status status",
         "status AS x",
         "CASE WHEN",
-        "CURRENT_DATE",
-        "CURRENT_USER",
         "current_timestamp()||user",
         "is_gift, status",
         "status = @x",
@@ -302,8 +323,6 @@ def test_valid_expr(expr: str) -> None:
         "(FROM status)",
         "(VALUES (1))",
         "(TABLE status)",
-        "DATE '2020-01-01'",
-        "INTERVAL '1 day'",
         "EXTRACT(year FROM status)",
         "status = 'it\\'s'",
         "",
@@ -311,14 +330,12 @@ def test_valid_expr(expr: str) -> None:
         "STATUS",
         "'abc",
         "x -> y",
-        "status AT TIME ZONE 'x'",
         "rowid",
         "TRIM(priority FROM status)",
         "CASE status WHEN priority THEN 1 END",
         "CAST(CAST(n AS text) || priority AS text)",
         "n::text priority",
         "status COLLATE priority",
-        "E'a'",
         "CAST(n AS text, priority)",
         "$$a$$",
         "status IS priority",
@@ -326,11 +343,53 @@ def test_valid_expr(expr: str) -> None:
         "[x for x in status]",
         "DECIMAL(n) AS priority",
         "CAST(n AS text)(priority)",
+        "CONCAT(status, escape)",
+        "status LIKE escape",
+        "COALESCE(status, end)",
+        # These return many rows.
+        "unnest([status, status])",
+        "unnest(string_split(status, 'p'))",
+        "UPPER(unnest([status]))",
+        "explode(status)",
+        "arrayJoin([status])",
+        # SQLGlot doesn't know this function, but it knows that only an aggregation is used like this.
+        "f(DISTINCT status)",
+        "f(status ORDER BY n)",
+        "f(status LIMIT 1)",
+        "f(status) IGNORE NULLS",
+        "f(status) FILTER (WHERE is_gift)",
+        "f(status) WITHIN GROUP (ORDER BY n)",
+        # These end the `CASE` that has the expression in a query.
+        "status END",
+        "status END || CASE WHEN is_gift THEN 1",
+        "status END, CASE WHEN is_gift THEN 1",
+        "status END FROM orders WHERE CASE WHEN is_gift THEN is_gift",
+        "status END LIMIT CASE WHEN is_gift THEN 1",
     ),
 )
 def test_invalid_expr(expr: str) -> None:
     """Names that aren't listed and anything that needs more than the row are errors. In doubt, it's an error too."""
     assert find_expr_problem(expr, _INPUT_NAMES) is not None
+
+
+@pytest.mark.parametrize(
+    "name, is_column",
+    (
+        *((name, True) for name in ("status", "current_status", "date", "comment", "format", "level", "escape_room")),
+        # These are values.
+        *((name, False) for name in ("true", "false", "null", "nan")),
+        # These are functions.
+        *((name, False) for name in ("user", "session_user", "system_user", "current_date", "current_role", "sysdate")),
+        # These need quotes.
+        *(
+            (name, False)
+            for name in ("group", "end", "desc", "table", "check", "to", "default", "case", "distinct", "as")
+        ),
+    ),
+)
+def test_name_of_column(name: str, is_column: bool) -> None:
+    """An input is used in the `expr` without quotes, which has to be the value of the input in all warehouses."""
+    assert is_name_of_column(name) is is_column
 
 
 def test_unused_names() -> None:

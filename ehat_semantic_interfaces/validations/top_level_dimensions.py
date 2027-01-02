@@ -16,7 +16,7 @@ from ehat_semantic_interfaces.type_enums import DimensionType, EntityType, Seman
 from ehat_semantic_interfaces.validations.top_level_dimension_expr import (
     find_expr_problem,
     find_unused_names,
-    is_name_of_function,
+    is_name_of_column,
 )
 from ehat_semantic_interfaces.validations.unique_valid_name import UniqueAndValidNameRule
 from ehat_semantic_interfaces.validations.validator_helpers import (
@@ -119,6 +119,8 @@ class _TopLevelDimensionChecker:
                 f"The name `{full_name}` has more than one definition, as it's also in {' and '.join(model_names)}. Use a "
                 f"different name for one of them."
             )
+        if dimension.name in self._entity_names or dimension.name in self._role_to_entity:
+            yield f"The name `{full_name}` can already be the key of `{dimension.name}`. Use a different name for the dimension."
         if self._top_level_names.count(names) > 1:
             yield f"The name `{full_name}` has more than one top-level definition. Use a different name for one of them."
         if dimension.type is not DimensionType.CATEGORICAL:
@@ -168,5 +170,5 @@ class _TopLevelDimensionChecker:
                     f"`{input_name}` is in semantic model `{model_name}`, which has `primary_entity: {entity_name}` without a "
                     f"column for it. Add it to its `entities`, with the column in `expr`."
                 )
-        if is_name_of_function(input_name):
-            yield f"`{input_name}` can't be an input, as some warehouses read it as a function. Use a different name for it."
+        if not is_name_of_column(input_name):
+            yield f"`{input_name}` can't be an input, as not all warehouses read it as a column. Use a different name for it."
