@@ -90,7 +90,7 @@ def _parse(expr: str, dialect: Optional[str]) -> Optional[exp.Expression]:
         return None
     # An `expr` can also end the `CASE` by itself, and go on with a `FROM` or a second value.
     case, *other_parts = (part for parts in statements[0].args.values() if parts for part in ensure_list(parts))
-    return case.args.get("default") if case.key == "case" and not other_parts else None
+    return case.args.get("default") if not other_parts else None
 
 
 def _parse_in_each_dialect(expr: str) -> Sequence[exp.Expression]:
@@ -115,7 +115,6 @@ def _find_problem_with_rows(parsed_expr: exp.Expression) -> Optional[str]:
             exp.Limit,
             exp.Order,
             exp.RespectNulls,
-            exp.WithinGroup,
         )
         is not None
     ):
@@ -138,15 +137,15 @@ def _find_problem_with_names(
     # It can also be from a text, as in `DATE_TRUNC('day', status)`. SQLGlot writes some of them in upper case.
     words = {token.text.upper() for token in tokens if token.token_type is not TokenType.STRING}
     unknown_words = words.difference(input_name.upper() for input_name in input_names)
-    for node in parsed_expr.find_all(exp.Identifier, exp.Var, exp.Dot, exp.Placeholder, exp.Parameter):
+    for node in parsed_expr.find_all(exp.Identifier, exp.Var, exp.Placeholder):
         if node.find_ancestor(exp.DataType) is not None or (
             node.key == "var" and node.name.upper() not in unknown_words
         ):
             continue
         if node.args.get("quoted"):
             return f"It can't have a name in quotes, such as `{node.name}`. Write a name without them, and a text in single quotes."
-        if node.key == "dot" or (node.parent is not None and node.parent.args.get("table") is not None):
+        if node.parent is not None and node.parent.args.get("table") is not None:
             return f"It can't have a name with a `.`, such as the name of a table. Write only the name of an input: {names}."
-        if node.parent is None or node.parent.key != "column" or node.name not in input_names:
+        if node.name not in input_names:
             return f"`{node.sql()}` isn't one of its `dimensions`: {names}. If it's a dimension of the entity, add it there."
     return None

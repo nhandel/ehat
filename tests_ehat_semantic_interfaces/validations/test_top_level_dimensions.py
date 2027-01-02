@@ -267,6 +267,8 @@ _INPUT_NAMES = ("is_gift", "status", "n")
         "status ->> 'a'",
         "DATE_TRUNC('day', CAST(status AS date))",
         "DATEDIFF('day', n, status)",
+        # The name of a type in the warehouse.
+        "CAST(status AS order_status)",
     ),
 )
 def test_valid_expr(expr: str) -> None:
@@ -357,6 +359,7 @@ def test_valid_expr(expr: str) -> None:
         "f(status ORDER BY n)",
         "f(status LIMIT 1)",
         "f(status) IGNORE NULLS",
+        "f(status) RESPECT NULLS",
         "f(status) FILTER (WHERE is_gift)",
         "f(status) WITHIN GROUP (ORDER BY n)",
         # These end the `CASE` that has the expression in a query.
@@ -364,6 +367,7 @@ def test_valid_expr(expr: str) -> None:
         "status END || CASE WHEN is_gift THEN 1",
         "status END, CASE WHEN is_gift THEN 1",
         "status END FROM orders WHERE CASE WHEN is_gift THEN is_gift",
+        "status END; SELECT CASE WHEN is_gift THEN 1",
         "status END LIMIT CASE WHEN is_gift THEN 1",
     ),
 )
@@ -379,7 +383,10 @@ def test_invalid_expr(expr: str) -> None:
         # These are values.
         *((name, False) for name in ("true", "false", "null", "nan")),
         # These are functions.
-        *((name, False) for name in ("user", "session_user", "system_user", "current_date", "current_role", "sysdate")),
+        *(
+            (name, False)
+            for name in ("user", "session_user", "system_user", "current_date", "current_schema", "sysdate")
+        ),
         # These need quotes.
         *(
             (name, False)
