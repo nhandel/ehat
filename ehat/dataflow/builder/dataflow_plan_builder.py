@@ -1071,8 +1071,9 @@ class DataflowPlanBuilder:
             )
         )
         linkable_specs = required_linkable_specs.replace_custom_granularity_with_base_granularity()
+        join_targets = dataflow_recipe.join_targets if dataflow_recipe else ()
         # Values that are valid for a period are joined on the date of a metric.
-        if not dataflow_recipe or any(join_target.validity_window for join_target in dataflow_recipe.join_targets):
+        if not dataflow_recipe or any(join_target.validity_window for join_target in join_targets):
             dimension_specs_of_entities = (
                 *self._aggregated_dimension_joiner.select_specs(linkable_specs),
                 *(
@@ -1086,7 +1087,7 @@ class DataflowPlanBuilder:
 
         output_node = self._build_pre_aggregation_plan(
             source_node=dataflow_recipe.source_node,
-            join_targets=dataflow_recipe.join_targets,
+            join_targets=join_targets,
             specs_to_keep_for_aggregation=InstanceSpecSet.create_from_specs(
                 group_by_item_specs_without_aliases.as_tuple
             ),

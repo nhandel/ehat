@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional, Sequence
+from typing import List, Optional, Sequence
 
 import sqlglot
 from sqlglot import exp
@@ -89,8 +89,10 @@ def _parse(expr: str, dialect: Optional[str]) -> Optional[exp.Expression]:
     if len(statements) != 1 or statements[0] is None:
         return None
     # An `expr` can also end the `CASE` by itself, and go on with a `FROM` or a second value.
-    case, *other_parts = (part for parts in statements[0].args.values() if parts for part in ensure_list(parts))
-    return case.args.get("default") if not other_parts else None
+    parts: List[exp.Expression] = [
+        part for parts_of_type in statements[0].args.values() if parts_of_type for part in ensure_list(parts_of_type)
+    ]
+    return parts[0].args.get("default") if len(parts) == 1 else None
 
 
 def _parse_in_each_dialect(expr: str) -> Sequence[exp.Expression]:
