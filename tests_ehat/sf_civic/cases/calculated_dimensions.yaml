@@ -147,3 +147,58 @@
   metricflow_v2:
     cause: converter
     about: "MetricFlow v2 has no `EACH` for the rows of another table."
+
+- name: top_level_dimension
+  about: "permit_0 failed one, permit_1 is issued, and the others had no site visit. permit_2 only has a line that isn't a visit."
+  metrics: [permits_filed]
+  group_by: [permit__inspection_state]
+  columns: [permit__inspection_state, permits_filed]
+  rows:
+    - ["failed", 1]
+    - ["issued", 1]
+    - ["not visited", 3]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2 has no dimension that is calculated from other dimensions."
+
+- name: top_level_dimension_for_rows_without_a_permit
+  about: "permit_9 isn't in the permits, but it failed an inspection. The complaint has no permit, so its state is empty."
+  metrics: [dbi_inspection_lines_total]
+  group_by: [permit__inspection_state]
+  columns: [permit__inspection_state, dbi_inspection_lines_total]
+  rows:
+    - ["failed", 3]
+    - ["issued", 1]
+    - ["not visited", 1]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_through_another_table_and_in_filter
+  about: "Mission has a parking meter and Marina has none. The crash without an intersection isn't in either group."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__has_parking_meters]
+  where:
+    - "{{ Dimension('intersection__neighborhood__has_parking_meters') }} IS NOT NULL"
+  columns: [intersection__neighborhood__has_parking_meters, traffic_crashes]
+  rows:
+    - [false, 2]
+    - [true, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_without_metric
+  about: "Each permit in the permits with its state, without permit_9, as that one only has inspections."
+  group_by: [permit, permit__inspection_state]
+  columns: [permit, permit__inspection_state]
+  rows:
+    - ["permit_0", "failed"]
+    - ["permit_1", "issued"]
+    - ["permit_2", "not visited"]
+    - ["permit_3", "not visited"]
+    - ["permit_4", "not visited"]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."

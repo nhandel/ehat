@@ -49,6 +49,7 @@ from ehat_semantic_interfaces.validations.time_dimension_has_granularity import 
     TimeDimensionHasGranularityRule,
 )
 from ehat_semantic_interfaces.validations.time_spines import TimeSpineRule
+from ehat_semantic_interfaces.validations.top_level_dimensions import TopLevelDimensionRule
 from ehat_semantic_interfaces.validations.unique_valid_name import (
     PrimaryEntityDimensionPairs,
     UniqueAndValidNameRule,
@@ -111,6 +112,7 @@ class SemanticManifestValidator(Generic[SemanticManifestT]):
         SimpleMetricExprRule[SemanticManifestT](),
         DefaultPathRule[SemanticManifestT](),
         AggregatedDimensionRule[SemanticManifestT](),
+        TopLevelDimensionRule[SemanticManifestT](),
     )
 
     def __init__(

@@ -17,6 +17,7 @@ from ehat_semantics.toolkit.ehat_type_aliases import AnyLengthTuple
 
 from ehat.dataflow.builder.source_node_recipe import SourceNodeRecipe
 from ehat.dataflow.dataflow_plan import DataflowPlanNode
+from ehat.dataflow.nodes.calculate_dimension import DimensionCalculation
 from ehat.dataflow.optimizer.dataflow_optimizer_factory import DataflowPlanOptimization
 from ehat.plan_conversion.node_processor import PredicatePushdownState
 
@@ -52,6 +53,8 @@ class FindSourceNodeRecipeInput:
     linkable_spec_set: LinkableSpecSet
     predicate_pushdown_state: PredicatePushdownState
     optimizations: frozenset[DataflowPlanOptimization]
+    # These are replaced by their inputs in `linkable_spec_set`.
+    dimension_calculations: AnyLengthTuple[DimensionCalculation] = ()
 
 
 @dataclass(frozen=True)

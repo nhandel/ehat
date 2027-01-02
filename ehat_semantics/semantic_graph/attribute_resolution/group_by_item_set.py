@@ -4,7 +4,7 @@ import dataclasses
 import logging
 from collections.abc import Sequence
 from functools import cached_property
-from typing import Mapping, Tuple
+from typing import FrozenSet, Mapping, Tuple
 
 from ehat_semantics.model.semantics.element_filter import GroupByItemSetFilter
 from ehat_semantics.model.semantics.linkable_element_set_base import AnnotatedSpec, BaseGroupByItemSet
@@ -134,6 +134,13 @@ class GroupByItemSet(BaseGroupByItemSet, SerializableDataclass):
             new_specs.append(annotated_spec)
 
         return GroupByItemSet(annotated_specs=tuple(new_specs))
+
+    def with_element_names(self, element_names: FrozenSet[str]) -> GroupByItemSet:
+        """Return the items with one of these names for the element, e.g. `status` for `order__status`."""
+        return GroupByItemSet(
+            annotated_specs=tuple(spec for spec in self.annotated_specs if spec.element_name in element_names),
+            ambiguous_specs=tuple(spec for spec in self.ambiguous_specs if spec.element_name in element_names),
+        )
 
     @override
     @property
