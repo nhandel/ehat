@@ -14,11 +14,11 @@ from ehat.compiler_models import ChangedDates, EhatQueryError
 from ehat.engine.ehat_engine import EhatEngine, EhatQueryRequest
 from ehat.protocols.sql_client import SqlClient, SqlEngine
 from ehat_semantic_interfaces.implementations.elements.dimension import PydanticDimension
+from ehat_semantic_interfaces.implementations.elements.measure import PydanticMeasure
 from ehat_semantic_interfaces.implementations.filters.where_filter import (
     PydanticWhereFilter,
     PydanticWhereFilterIntersection,
 )
-from ehat_semantic_interfaces.implementations.elements.measure import PydanticMeasure
 from ehat_semantic_interfaces.implementations.metric import PydanticMetric
 from ehat_semantic_interfaces.implementations.saved_query import PydanticSavedQuery, PydanticSavedQueryQueryParams
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
