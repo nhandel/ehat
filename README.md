@@ -188,6 +188,7 @@ semantic_model:
       type_params: {time_granularity: day}
       measure: first_ordered
       entity: customer
+    - {name: status, type: categorical}
 ```
 
 Then `order__is_gift`, `order__latest_status` and `customer__first_order_at__month` work like any other field, in a group-by and in
@@ -256,22 +257,25 @@ dimension:
   expr: "CASE WHEN number_of_tags = 0 THEN '0' WHEN number_of_tags <= 2 THEN '1-2' ELSE '3+' END"
 ```
 
-Here, `status` is a column of the orders, and `is_gift` and `number_of_tags` are calculated from the tags. Then
-`order__order_kind` works like any other field, also as `item__order__order_kind`, for a role such as `first_order__order_kind`,
-and in the filter of a metric.
+Here, `status` is a dimension in the model of the orders, and `is_gift` and `number_of_tags` are calculated from the tags. A
+column has to be a dimension before `expr` can use it. Then `order__order_kind` works like any other field, also as
+`item__order__order_kind`, for a role such as `first_order__order_kind`, and in the filter of a metric.
 
 - `dimensions` lists the names that `expr` uses. They're categorical dimensions of the same entity, from any semantic model, and
   each of them has one definition. A name can't be an input if a warehouse reads it as something else, such as `true` and
   `user`, or if it always needs quotes, such as `group`. A word that only some warehouses reserve is allowed, and can fail on
   those, such as `type` on Redshift.
 - An input with values that are valid for a period needs a metric in the query, as its date says which value to use.
-- `expr` can use any function that returns one value for one row. A name that isn't listed, a table in front of a name, a
-  subquery, an aggregation and a window function are errors when the manifest is checked. If it's not clear whether a word is a
-  column, that's an error too.
+- `expr` can use functions that return one value for one row, also with the unit of a date, such as `DATE_TRUNC(signup, MONTH)`
+  on BigQuery. Aggregations, window functions, functions that return many rows such as `unnest`, and `COLUMNS` and `IDENTIFIER`
+  are errors when the manifest is checked. So are subqueries, names that aren't listed, and a table in front of a name.
 - The name has to be new for the entity. It can't be the name of another entity or a role either, as `order__customer` can
   already be the key of the customer.
-- In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`.
-- As in the section above, a query without a metric lists the orders of the model where `order` is the primary entity.
+- In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`. An item with an order that
+  isn't in `orders` still gets a calculated value, where `status` is NULL.
+- As in the section above, a query without a metric lists the orders of the model where `order` is the primary entity. The
+  tables of the inputs don't add any. For a role such as `first_order__order_kind`, such a query only works if all inputs have a
+  `measure`.
 
 Not available yet: times, metrics, other top-level dimensions and dimensions of other entities in `dimensions`, `type: time`, and
 the use of such a dimension inside of `EXISTS` or `EACH`.

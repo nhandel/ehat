@@ -55,6 +55,8 @@ class FindSourceNodeRecipeInput:
     optimizations: frozenset[DataflowPlanOptimization]
     # These are replaced by their inputs in `linkable_spec_set`.
     dimension_calculations: AnyLengthTuple[DimensionCalculation] = ()
+    # The inputs that the query doesn't have itself. Without a metric, the tables for them don't add rows.
+    specs_without_rows: AnyLengthTuple[LinkableInstanceSpec] = ()
 
 
 @dataclass(frozen=True)

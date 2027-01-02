@@ -272,6 +272,20 @@ _INPUT_NAMES = ("is_gift", "status", "n")
         "DATEDIFF('day', n, status) + DAY(status)",
         # In Snowflake, this returns many rows, but it only works in a `FROM` there.
         "array_to_string(flatten([[status], ['x']]), ',')",
+        "DATE_TRUNC(day, status) + DAY(status)",
+        # Units that at least one warehouse doesn't read as a column.
+        "EXTRACT(YEAR FROM status)",
+        "EXTRACT(isoweek FROM status)",
+        "status + INTERVAL 30 DAY",
+        "status + INTERVAL '30' days",
+        "status < DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)",
+        "DATE_TRUNC(day, status)",
+        "DATE_TRUNC(status, MONTH)",
+        "DATE_DIFF(status, n, DAY)",
+        "DATEDIFF(day, n, status)",
+        "DATEDIFF(dd, n, status)",
+        "DATEADD(month, 1, status)",
+        "LAST_DAY(status, MONTH)",
         # The name of a type in the warehouse.
         "CAST(status AS order_status)",
     ),
@@ -286,7 +300,6 @@ def test_valid_expr(expr: str) -> None:
     (
         "LEFT(user, 1)",
         "LEFT(priority, 1)",
-        "DATE_TRUNC(day, status)",
         "orders.status",
         "status.a",
         '"status"',
@@ -330,7 +343,17 @@ def test_valid_expr(expr: str) -> None:
         "(FROM status)",
         "(VALUES (1))",
         "(TABLE status)",
-        "EXTRACT(year FROM status)",
+        # Each of these has a unit, and a name that isn't an input.
+        "DATE_TRUNC(priority, MONTH)",
+        "DATE_TRUNC(quarter, MONTH)",
+        "DATE_TRUNC(status, MONTH) || month",
+        "DATE_TRUNC(month, orders.month)",
+        "DATE_TRUNC(status, MONTH) || @month",
+        "EXTRACT(YEAR FROM priority)",
+        "EXTRACT(priority FROM status)",
+        "priority + INTERVAL 30 DAY",
+        "CONCAT(status, month)",
+        "f(status, MONTH)",
         "status = 'it\\'s'",
         "",
         "  ",
@@ -369,7 +392,6 @@ def test_valid_expr(expr: str) -> None:
         "COLUMNS('status')",
         "CONCAT(status, columns('__revenue'))",
         "IDENTIFIER('priority')",
-        "DATE_TRUNC(day, status) + DAY(status)",
         # SQLGlot doesn't know this function, but it knows that only an aggregation is used like this.
         "f(DISTINCT status)",
         "f(status ORDER BY n)",
@@ -390,6 +412,20 @@ def test_valid_expr(expr: str) -> None:
 def test_invalid_expr(expr: str) -> None:
     """Names that aren't listed and anything that needs more than the row are errors. In doubt, it's an error too."""
     assert find_expr_problem(expr, _INPUT_NAMES) is not None
+
+
+@pytest.mark.parametrize(
+    "expr", ("DATE_TRUNC(status, DAY)", "DATE_TRUNC(day, status)", "DATE_TRUNC(status, DAY) || day")
+)
+def test_input_with_the_name_of_a_unit(expr: str) -> None:
+    """The unit is fine if it's an input too."""
+    assert find_expr_problem(expr, ("status", "day")) is None
+
+
+def test_problem_next_to_a_unit() -> None:
+    """The message is about the name, and not about the unit."""
+    problem = find_expr_problem("DATE_TRUNC(priority, MONTH)", _INPUT_NAMES)
+    assert problem is not None and problem.startswith("`priority` isn't one of its `dimensions`")
 
 
 @pytest.mark.parametrize(

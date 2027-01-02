@@ -19,7 +19,7 @@ import collections
 import itertools
 import logging
 import textwrap
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 import pytest
 from ehat_semantics.errors.error_classes import InvalidQueryException, UnableToSatisfyQueryError
@@ -50,10 +50,11 @@ _TABLES = {
     ) AS t (order_id, customer_id, status, amount, ordered_at, written_kind, written_is_open)""",
     "tl_order_tags": """(VALUES
         (1, 1, 'gift'), (2, 1, 'gift'), (3, 1, 'blue'), (4, 2, 'gift'), (5, 3, 'sale'), (6, 3, 'red'), (7, 5, NULL),
-        (8, NULL, 'gift')
+        (8, NULL, 'gift'), (9, 98, 'sale'), (10, 98, 'red')
     ) AS t (tag_id, order_id, tag_name)""",
+    # Order 98 isn't in the orders.
     "tl_order_details": """(VALUES
-        (11, 1, 'low'), (12, 2, 'high'), (13, 3, 'low'), (14, 4, 'high')
+        (11, 1, 'low'), (12, 2, 'high'), (13, 3, 'low'), (14, 4, 'high'), (15, 98, 'urgent')
     ) AS t (detail_id, order_id, priority)""",
     # The level of order 1 changes on January 2.
     "tl_order_levels": """(VALUES
@@ -81,6 +82,15 @@ _TABLES = {
         ('c1', 'east', 1), ('c2', 'west', 3), ('c3', 'west', 5), ('c4', 'west', NULL)
     ) AS t (customer_id, region, first_order_id)""",
 }
+
+# `order__urgency` of each order.
+_URGENCIES: Sequence[_Row] = (
+    (1, "low open"),
+    (2, "high open"),
+    (3, "low closed"),
+    (4, "high none"),
+    (5, "none closed"),
+)
 
 _MANIFEST_YAML = """
 project_configuration:
@@ -236,6 +246,13 @@ dimension:
   type: categorical
   dimensions: [priority, status]
   expr: "COALESCE(priority, 'none') || ' ' || COALESCE(status, 'none')"
+---
+dimension:
+  name: priority_of_two_tags
+  entity: order
+  type: categorical
+  dimensions: [priority, number_of_tags]
+  expr: "CASE WHEN number_of_tags = 2 THEN priority ELSE 'normal' END"
 ---
 # Redshift reserves the name of this input, and other warehouses don't.
 dimension:
@@ -528,6 +545,42 @@ def engine(it_helpers: IntegrationTestHelpers) -> Iterator[EhatEngine]:
         # The orders are also the ones to list for a role.
         ((), ("first_order__tag_count_group",), (), (("3+",), ("1-2",), ("0",))),
         ((), ("order", "order__tag_count_group"), (), ((1, "3+"), (2, "1-2"), (3, "1-2"), (4, "0"), (5, "1-2"))),
+        # Order 98 has details and tags, but it isn't in the orders. The details are only read for the value.
+        ((), ("order", "order__urgency"), (), _URGENCIES),
+        ((), ("order__urgency",), (), tuple((urgency,) for _, urgency in _URGENCIES)),
+        ((), ("order",), ("{{ Dimension('order__priority_of_two_tags') }} = 'urgent'",), ()),
+        ((), ("order",), ("{{ Dimension('order__priority_of_two_tags') }} = 'low'",), ((3,),)),
+        # Item 4 has no order, and the order of item 5 isn't in the orders. Orders 2 and 5 have no items.
+        (
+            (),
+            ("item", "order__urgency"),
+            (),
+            (
+                (1, "low open"),
+                (2, "low open"),
+                (3, "high none"),
+                (4, None),
+                (5, "none none"),
+                (6, "low closed"),
+                (None, "high open"),
+                (None, "none closed"),
+            ),
+        ),
+        # If the query has a field of the details itself, their orders are listed too, as without `order__urgency`.
+        (
+            (),
+            ("order", "order__priority", "order__urgency"),
+            (),
+            (
+                (1, "low", "low open"),
+                (2, "high", "high open"),
+                (3, "low", "low closed"),
+                (4, "high", "high none"),
+                (5, None, "none closed"),
+                (98, "urgent", "urgent none"),
+            ),
+        ),
+        ((), ("order__urgency",), ("{{ Dimension('order__priority') }} = 'urgent'",), (("urgent none",),)),
     ),
 )
 def test_results(  # noqa: D103
@@ -961,3 +1014,52 @@ def test_total(engine: EhatEngine, it_helpers: IntegrationTestHelpers, expr: str
     rows = _get_rows(_create_engine(it_helpers, yaml), it_helpers, ("revenue",), ("order__level_copy",), ())
     if (sum(float(str(row[-1])) for row in rows) == 310) is not is_valid:
         pytest.fail(f"The revenue of all orders is 310. Got {rows}")
+
+
+@pytest.mark.parametrize(
+    "expr, engines, expected_revenue",
+    (
+        (
+            "EXTRACT(DAY FROM first_day)",
+            (SqlEngine.DUCKDB, SqlEngine.POSTGRES, SqlEngine.CLICKHOUSE),
+            {1: 10, 2: 60, 3: 240},
+        ),
+        (
+            "CASE WHEN first_day + INTERVAL '1' DAY > TIMESTAMP '2020-01-02' THEN 1 ELSE 0 END",
+            (SqlEngine.DUCKDB, SqlEngine.POSTGRES, SqlEngine.CLICKHOUSE),
+            {0: 10, 1: 300},
+        ),
+        (
+            "CASE WHEN first_day + INTERVAL 1 DAY > TIMESTAMP '2020-01-02' THEN 1 ELSE 0 END",
+            (SqlEngine.DUCKDB, SqlEngine.CLICKHOUSE),
+            {0: 10, 1: 300},
+        ),
+        ("DATEDIFF(day, TIMESTAMP '2020-01-01', first_day)", (SqlEngine.CLICKHOUSE,), {0: 10, 1: 60, 2: 240}),
+        (
+            "CASE WHEN first_day < DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END",
+            (SqlEngine.CLICKHOUSE,),
+            {1: 310},
+        ),
+    ),
+)
+def test_units_of_dates(
+    engine: EhatEngine,
+    it_helpers: IntegrationTestHelpers,
+    expr: str,
+    engines: Sequence[SqlEngine],
+    expected_revenue: Mapping[int, int],
+) -> None:
+    """The validation accepts a unit without quotes, and the warehouses that have the function can run it."""
+    problem = find_expr_problem(expr, ("first_day",))
+    if problem is not None:
+        pytest.fail(problem)
+    if it_helpers.sql_client.sql_engine_type not in engines:
+        pytest.skip("This engine writes it in another way.")
+    yaml = _MANIFEST_YAML.replace(
+        "    - {name: written_kind, type: categorical}\n",
+        "    - {name: written_kind, type: categorical}\n    - {name: first_day, type: categorical, expr: ordered_at}\n",
+    ).replace("  dimensions: [level]\n  expr: level\n", f'  dimensions: [first_day]\n  expr: "{expr}"\n')
+    rows = _get_rows(_create_engine(it_helpers, yaml), it_helpers, ("revenue",), ("order__level_copy",), ())
+    revenue = {int(str(value)): float(str(amount)) for value, amount in rows}
+    if revenue != expected_revenue:
+        pytest.fail(f"Expected {expected_revenue}, got {rows}")

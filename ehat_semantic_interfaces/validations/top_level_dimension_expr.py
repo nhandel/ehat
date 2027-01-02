@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Mapping, Optional, Sequence
+from typing import FrozenSet, Mapping, Optional, Sequence
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.dialects.dialect import Dialect
 from sqlglot.errors import SqlglotError
 from sqlglot.tokens import Token, TokenType
 
@@ -25,6 +26,11 @@ _UNKNOWN_TO_PARSER = frozenset(
 _FUNCTIONS_WITH_MANY_ROWS = frozenset(("generate_subscripts", "regexp_split_to_table", "unlist", "unnest"))
 # These find a column by a text, e.g. `COLUMNS('status')` in DuckDB and `IDENTIFIER('status')` in Snowflake.
 _FUNCTIONS_WITH_COLUMN_NAMES = frozenset(("columns", "identifier"))
+# The names of each unit, e.g. `DD` and `DAYS` for `DAY`. The last ones aren't in the list of SQLGlot.
+_DATE_PART_TO_UNIT: Mapping[str, str] = {
+    **Dialect.DATE_PART_MAPPING,
+    **{unit: unit for unit in (*Dialect.DATE_PART_MAPPING.values(), "ISODOW", "ISOWEEK", "ISOYEAR")},
+}
 
 _INVALID_SQL = "It isn't valid SQL for one value."
 _HAS_SUBQUERY = (
@@ -61,7 +67,7 @@ def find_expr_problem(expr: str, input_names: Sequence[str]) -> Optional[str]:
     problems = (
         *(_find_problem_with_rows(parsed_expr) for parsed_expr in parsed_exprs),
         _find_problem_with_functions(dialect_to_parsed_expr, tokens),
-        *(_find_problem_with_names(parsed_expr, tokens, input_names) for parsed_expr in parsed_exprs),
+        _find_problem_with_names(parsed_exprs, tokens, input_names),
     )
     return next((problem for problem in problems if problem is not None), None)
 
@@ -162,19 +168,59 @@ def _find_problem_with_functions(
 
 
 def _find_problem_with_names(
-    parsed_expr: exp.Expression, tokens: Sequence[Token], input_names: Sequence[str]
+    parsed_exprs: Sequence[exp.Expression], tokens: Sequence[Token], input_names: Sequence[str]
 ) -> Optional[str]:
-    """Every name that isn't the one of a function or a type has to be an input."""
-    names = ", ".join(f"`{input_name}`" for input_name in input_names)
-    # A `Var` is a word that isn't a column for one warehouse, and may be one for others, e.g. `day` in `DATE_TRUNC(day, status)`.
-    # It can also be from a text, as in `DATE_TRUNC('day', status)`. SQLGlot writes some of them in upper case.
+    """Every name that isn't the one of a function, a type or a unit has to be an input.
+
+    e.g. `DATE_TRUNC(status, MONTH)` is for BigQuery. For PostgreSQL, `MONTH` is a column there, but that only gives an error. So
+    it's enough if all units make sense for one warehouse. Other names have to be fine for each of them.
+    """
     # A word before a `(` is a function, e.g. the second one in `DATEDIFF('day', status, status) + DAY(status)`.
-    words = {
+    words = frozenset(
         token.text.upper()
         for token, next_token in zip(tokens, (*tokens[1:], None))
         if token.token_type is not TokenType.STRING
         and (next_token is None or next_token.token_type is not TokenType.L_PAREN)
+    )
+    possible_units = dict.fromkeys(_find_units(parsed_expr, words, input_names) for parsed_expr in parsed_exprs)
+    problems = tuple(
+        next((problem for problem in problems_of_dialects if problem is not None), None)
+        for problems_of_dialects in (
+            tuple(_find_problem_with_name(parsed_expr, words, units, input_names) for parsed_expr in parsed_exprs)
+            # If there is a problem, it's most likely not about a unit.
+            for units in sorted(possible_units, key=len, reverse=True)
+        )
+    )
+    return None if None in problems else problems[0]
+
+
+def _find_units(parsed_expr: exp.Expression, words: FrozenSet[str], input_names: Sequence[str]) -> FrozenSet[str]:
+    """Return the words that are only units of a date here, e.g. `MONTH` in `DATE_TRUNC(status, MONTH)` for BigQuery."""
+    units = {
+        _DATE_PART_TO_UNIT.get(node.name.upper())
+        for node in parsed_expr.find_all(exp.Var, exp.Literal)
+        if _is_unit(node)
     }
+    unknown_columns = {
+        column.name.upper() for column in parsed_expr.find_all(exp.Column) if column.name not in input_names
+    }
+    return frozenset(
+        word for word in words.intersection(_DATE_PART_TO_UNIT) - unknown_columns if _DATE_PART_TO_UNIT[word] in units
+    )
+
+
+def _is_unit(node: exp.Expression) -> bool:
+    return node.arg_key == "unit" or (
+        node.parent is not None and node.parent.key == "extract" and node.arg_key == "this"
+    )
+
+
+def _find_problem_with_name(
+    parsed_expr: exp.Expression, words: FrozenSet[str], units: FrozenSet[str], input_names: Sequence[str]
+) -> Optional[str]:
+    names = ", ".join(f"`{input_name}`" for input_name in input_names)
+    # A `Var` is a word that isn't a column for one warehouse, and may be one for others, e.g. `day` in `DATE_TRUNC(day, status)`.
+    # It can also be from a text, as in `DATE_TRUNC('day', status)`. SQLGlot writes some of them in upper case.
     unknown_words = words.difference(input_name.upper() for input_name in input_names)
     for node in parsed_expr.find_all(exp.Identifier, exp.Var, exp.Placeholder):
         if node.find_ancestor(exp.DataType) is not None or (
@@ -185,6 +231,8 @@ def _find_problem_with_names(
             return f"It can't have a name in quotes, such as `{node.name}`. Write a name without them, and a text in single quotes."
         if node.parent is not None and node.parent.args.get("table") is not None:
             return f"It can't have a name with a `.`, such as the name of a table. Write only the name of an input: {names}."
-        if node.name not in input_names:
+        if node.name not in input_names and not (
+            node.name.upper() in units and (_is_unit(node) or node.find_ancestor(exp.Column) is node.parent)
+        ):
             return f"`{node.sql()}` isn't one of its `dimensions`: {names}. If it's a dimension of the entity, add it there."
     return None

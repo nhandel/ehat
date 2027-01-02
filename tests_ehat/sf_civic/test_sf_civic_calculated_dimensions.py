@@ -22,6 +22,7 @@ from ehat_semantic_interfaces.implementations.filters.where_filter import (
 from ehat_semantic_interfaces.implementations.metric import PydanticMetric
 from ehat_semantic_interfaces.implementations.saved_query import PydanticSavedQuery, PydanticSavedQueryQueryParams
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
+from ehat_semantic_interfaces.implementations.semantic_model import PydanticSemanticModel
 from ehat_semantic_interfaces.implementations.top_level_dimension import PydanticTopLevelDimension
 from ehat_semantic_interfaces.parsing.dir_to_model import parse_yaml_files_to_semantic_manifest
 from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
@@ -501,6 +502,10 @@ def test_yaml_of_top_level_dimensions(sf_civic_manifest: PydanticSemanticManifes
         ({"expr": "array_to_string(flatten([[permit_status], ['x']]), ',')"}, None),
         ({"expr": "LEFT(CAST(permit_status AS VARCHAR), 1)::text IS DISTINCT FROM 'f'"}, None),
         ({"expr": "permit_status SIMILAR TO 'f%'"}, None),
+        # The unit of a date isn't a column. Some warehouses have it first, and some have it last.
+        ({"expr": "DATEDIFF(month, CAST(permit_status AS DATE), CURRENT_DATE)"}, None),
+        ({"expr": "DATE_TRUNC(CAST(permit_status AS DATE), MONTH)"}, None),
+        ({"expr": "CONCAT(permit_status, month)"}, "`month` isn't one of its `dimensions`"),
     ),
 )
 def test_invalid_top_level_dimension(
@@ -548,6 +553,43 @@ def test_invalid_top_level_dimension(
         return
     start = f"The dimension `{definition['name']}` isn't valid. "
     assert any(text.startswith(start) and message in text for text in messages), messages
+
+
+def test_table_of_an_input_adds_no_rows(
+    ddl_sql_client: SqlClient, sf_civic_engine: EhatEngine, sf_civic_manifest: PydanticSemanticManifest
+) -> None:
+    """Without a metric, only the areas with a parking meter are listed. The Marina has none, and is in the other table."""
+    manifest = sf_civic_manifest.copy(deep=True)
+    (meters,) = (model for model in manifest.semantic_models if model.name == "parking_meters")
+    (neighborhoods,) = (model for model in manifest.semantic_models if model.name == "neighborhoods")
+    manifest.semantic_models = [
+        *manifest.semantic_models,
+        *(
+            PydanticSemanticModel.parse_obj(
+                {
+                    "name": f"areas_of_{model.name}",
+                    "node_relation": model.node_relation.dict(),
+                    "primary_entity": primary_entity,
+                    "entities": [{"name": "metered_area", "type": entity_type, "expr": "neighborhood_id"}],
+                    "dimensions": [{"name": dimension_name, "type": "categorical"}],
+                }
+            )
+            for model, primary_entity, entity_type, dimension_name in (
+                (meters, None, "primary", "meter_vendor"),
+                (neighborhoods, "area_row", "unique", "neighborhood_name"),
+            )
+        ),
+    ]
+    definition = {
+        "name": "label",
+        "entity": "metered_area",
+        "type": "categorical",
+        "dimensions": ["neighborhood_name", "meter_vendor"],
+        "expr": "CONCAT(neighborhood_name, ': ', meter_vendor)",
+    }
+    manifest.dimensions = [*manifest.dimensions, PydanticTopLevelDimension.parse_obj(definition)]
+    sql = EhatCompiler(manifest, SqlEngine.DUCKDB).compile((), ("metered_area", "metered_area__label")).sql
+    assert sorted(ddl_sql_client.query(sql).rows) == [("castro", "Castro: IPS"), ("mission", "Mission: MacKay")]
 
 
 def test_measures_of_dimensions_are_not_listed(
