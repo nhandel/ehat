@@ -47,7 +47,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Measures with the `agg` `any`, `min_by` and `max_by` (with `order_by` in `agg_params`), and with a `where` that selects the
   rows. These are for dimensions, and a metric that uses one is an error, also with `create_metric`
 - A measure with `agg: count` and no `expr` counts the rows. A measure only needs a date if a metric uses it
-- A `percentile` that isn't a number, or a `percentile` of 0 with another `agg`, is an error
+- A `percentile` of a measure that isn't a number, or one of 0 with another `agg`, is an error
 - A `dimension:` next to `metric:`, which is calculated from other dimensions of its entity, e.g. `order_kind` from whether an
   order has a gift tag and its status. List them in `dimensions` and use their names in `expr`. SQL on the columns of a table
   still goes in the model of that table. See the README
@@ -123,6 +123,8 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Fix metrics with an `offset_window` that are grouped by a custom period. With a month or another standard period as well,
   the query could return no rows, several rows, or the value of another period. Shifts by months counted some days twice
 - Write the same SQL for a query no matter which queries the engine handled before it. An earlier query with the same metric in a filter could lead to SQL that calculates shared steps twice
+- Don't count NULL in a metric that has its own `agg: count` and a `measure` with `agg: count` and an `expr`. With 5 tags of
+  which 3 have a name, a count of `tag_name` was 5 until the manifest was saved and loaded again, and is 3 now
 - Return NULL for a total over no rows on ClickHouse, as on other engines, also if the column isn't `Nullable`.
   Previously, a sum was 0, an average was `nan`, the latest date was 1970-01-01, and `fill_nulls_with` had no effect
 - Group by the new name when a query renames a date in BigQuery, such as `metric_time__day` to `booked_on`. BigQuery rejected these queries

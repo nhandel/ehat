@@ -12,7 +12,7 @@ from ehat_semantic_interfaces.transformations.convert_count import ConvertCountT
 from ehat_semantic_interfaces.transformations.transform_rule import (
     SemanticManifestTransformRule,
 )
-from ehat_semantic_interfaces.type_enums import MetricType
+from ehat_semantic_interfaces.type_enums import AggregationType, MetricType
 
 logger = logging.getLogger(__name__)
 
@@ -70,4 +70,14 @@ class FixProxyMetricsRule(ProtocolHint[SemanticManifestTransformRule[PydanticSem
                 )
 
             metric.type_params.expr = referenced_measure.expr or referenced_measure.name
+
+            # The metric can have its own `agg: count`. If the expression is 1 or 0 already, `ConvertCountMetricToSumRule` would
+            # count the zeros too.
+            aggregation_params = metric.type_params.metric_aggregation_params
+            if (
+                aggregation_params is not None
+                and aggregation_params.agg is AggregationType.COUNT
+                and ConvertCountToSumRule.is_count_expression(metric.type_params.expr)
+            ):
+                aggregation_params.agg = ConvertCountToSumRule.TRANSFORMED_AGG_TYPE
         return semantic_manifest

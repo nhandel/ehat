@@ -95,9 +95,10 @@ class ConvertCountToSumRule(ConvertCountMetricToSumRule):
     def transform_model(semantic_manifest: PydanticSemanticManifest) -> PydanticSemanticManifest:  # noqa: D102
         for semantic_model in semantic_manifest.semantic_models:
             for measure in semantic_model.measures_without_dimension:
-                converted_measure = ConvertCountToSumRule.convert_measure(measure)
-                measure.expr = converted_measure.expr
-                measure.agg = converted_measure.agg
+                if measure.agg is AggregationType.COUNT:
+                    converted_measure = ConvertCountToSumRule.convert_measure(measure)
+                    measure.expr = converted_measure.expr
+                    measure.agg = converted_measure.agg
         return semantic_manifest
 
     @staticmethod

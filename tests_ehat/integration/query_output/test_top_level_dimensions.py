@@ -933,7 +933,10 @@ saved_query:
     with pytest.raises(EhatQueryError) as error_info:
         compiler.compile(saved_query="levels")
     error = error_info.value
-    if (error.code, error.offending_item) != ("MISSING_METRIC", "order__level_copy"):
+    if (error.code, error.message) != (
+        "MISSING_METRIC",
+        "The dimension needs a metric in the query: order__level_copy",
+    ):
         pytest.fail(f"Got {error.code}: {error}")
 
 

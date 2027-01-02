@@ -243,29 +243,49 @@ def test_metric_with_same_measure(
     assert (params.agg, expr) == (expected_agg, expected_expr)
 
 
-@pytest.mark.parametrize("own_agg", ("sum", "count", "count_distinct", "max"))
-@pytest.mark.parametrize("own_expr", ("", "expr: tag_id, "))
-@pytest.mark.parametrize("measure", ("agg: count", "agg: count, expr: tag_name", "agg: median, expr: weight"))
-def test_metric_with_measure_and_own_aggregation(measure: str, own_expr: str, own_agg: str) -> None:
-    """The expression is from the measure. It doesn't depend on a dimension, also if the manifest is loaded again."""
+@pytest.mark.parametrize("dimension", (_IS_GIFT, "{name: tag_name, type: categorical}"))
+@pytest.mark.parametrize("own_agg", ("sum", "count"))
+@pytest.mark.parametrize(
+    "measure, expected_expr",
+    (
+        ("agg: count", "1"),
+        ("agg: count, expr: tag_name", "CASE WHEN tag_name IS NOT NULL THEN 1 ELSE 0 END"),
+    ),
+)
+def test_count_measure_and_own_aggregation(measure: str, expected_expr: str, own_agg: str, dimension: str) -> None:
+    """The expression is from the measure, and it's only converted once. A dimension or loading again doesn't change it."""
+    own_settings = f"expr: tag_id, metric_aggregation_params: {{semantic_model: tags, agg: {own_agg}}}"
+    metric_yaml = _TAG_METRIC.replace("{measure: some_measure}", f"{{measure: some_measure, {own_settings}}}")
+    manifest = _build(
+        f"{{name: some_measure, {measure}}}", dimension, _LAST_LINE, f"{_LAST_LINE}{metric_yaml}", is_transformed=True
+    ).semantic_manifest
+    loaded_again = PydanticSemanticManifestTransformer.transform(PydanticSemanticManifest.parse_raw(manifest.json()))
+    for loaded_manifest in (manifest, loaded_again):
+        (type_params,) = (metric.type_params for metric in loaded_manifest.metrics if metric.name == "some_metric")
+        assert type_params.metric_aggregation_params is not None
+        assert (type_params.metric_aggregation_params.agg, type_params.expr) == (AggregationType.SUM, expected_expr)
+
+
+@pytest.mark.parametrize("agg", ("any", "min_by", "max_by"))
+def test_unsupported_measure_and_own_aggregation(agg: str) -> None:
+    """The metric has the aggregation of the measure, so that an engine that doesn't validate can't return a number."""
     metric_yaml = _TAG_METRIC.replace(
         "{measure: some_measure}",
-        f"{{measure: some_measure, {own_expr}metric_aggregation_params: {{semantic_model: tags, agg: {own_agg}}}}}",
+        "{measure: some_measure, metric_aggregation_params: {semantic_model: tags, agg: sum}}",
     )
-    metrics = []
-    for dimension in (_IS_GIFT, "{name: tag_name, type: categorical}"):
-        manifest = _build(
-            f"{{name: some_measure, {measure}}}", dimension, _LAST_LINE, f"{_LAST_LINE}{metric_yaml}", True
-        ).semantic_manifest
-        loaded_again = PydanticSemanticManifestTransformer.transform(
-            PydanticSemanticManifest.parse_raw(manifest.json())
-        )
-        metrics.append(
-            tuple(metric.copy(update={"metadata": None}) for metric in (*manifest.metrics, *loaded_again.metrics))
-        )
-    assert metrics[0] == metrics[1]
-    if (measure, own_agg) == ("agg: count", "sum"):
-        assert {metric.type_params.expr for metric in metrics[0] if metric.name == "some_metric"} == {"1"}
+    manifest = _build(
+        f"{{name: some_measure, agg: {agg}, expr: weight}}", _IS_GIFT, _LAST_LINE, f"{_LAST_LINE}{metric_yaml}", True
+    ).semantic_manifest
+    (params,) = (x.type_params.metric_aggregation_params for x in manifest.metrics if x.name == "some_metric")
+    assert params is not None and params.agg is AggregationType(agg)
+
+
+@pytest.mark.parametrize("dimension", (_IS_GIFT, "{name: tag_name, type: categorical}"))
+def test_loading_only_changes_counts(dimension: str) -> None:
+    """Other measures don't get an `expr`."""
+    manifest = _build("{name: some_measure, agg: max}", dimension, is_transformed=True).semantic_manifest
+    (measure,) = manifest.semantic_models[0].measures
+    assert "expr" not in measure.dict(exclude_unset=True)
 
 
 def test_where_of_measure_is_in_metric() -> None:

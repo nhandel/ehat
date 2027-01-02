@@ -112,10 +112,7 @@ def test_query_without_metrics(
         compiler.compile((), group_by)
     error = exception_info.value
     assert (error.code, error.offending_item) == ("MISSING_METRIC", item)
-    assert error.message == (
-        "The dimension needs a metric in the query, or one semantic model with its entity as the primary entity: "
-        + item
-    )
+    assert error.message == f"The dimension needs a metric in the query: {item}"
     assert saved_query.unsupported_reason == error.message
 
 
@@ -381,10 +378,16 @@ def test_count_of_rows_in_metric(
     }
     metric = {"name": "calls_as_sum", "type": "simple", "type_params": type_params}
     manifest.metrics.append(PydanticMetric.parse_obj(metric))
+    type_params = {
+        "measure": {"name": "fire_response_timed_count"},
+        "metric_aggregation_params": {"semantic_model": "fire_ems_calls", "agg": "count"},
+    }
+    metric = {"name": "timed_calls", "type": "simple", "type_params": type_params}
+    manifest.metrics.append(PydanticMetric.parse_obj(metric))
     compiler = EhatCompiler(manifest, SqlEngine.DUCKDB)
-    sql = compiler.compile(("call_count", "calls_as_sum"), ("tenant", "tenant__number_of_calls")).sql
+    sql = compiler.compile(("call_count", "calls_as_sum", "timed_calls"), ("tenant", "tenant__number_of_calls")).sql
     # The South has a call without a time.
-    assert sorted(ddl_sql_client.query(sql).rows) == [("tenant_central", 2, 2, 2), ("tenant_south", 4, 4, 4)]
+    assert sorted(ddl_sql_client.query(sql).rows) == [("tenant_central", 2, 2, 2, 2), ("tenant_south", 4, 4, 4, 3)]
 
 
 def test_measure_without_expr(

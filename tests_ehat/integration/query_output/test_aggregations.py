@@ -348,6 +348,14 @@ metric:
   type_params:
     measure: paid_orders
     metric_aggregation_params: {semantic_model: orders, agg: sum}
+---
+# Order 4 has no customer, so it doesn't count.
+metric:
+  name: payments_with_customer_as_count
+  type: simple
+  type_params:
+    measure: paid_orders_with_customer
+    metric_aggregation_params: {semantic_model: orders, agg: count}
 """
 
 # Views with a column for each dimension, to compare the results with. These have all keys, also those of orders that are only in
@@ -730,12 +738,19 @@ def test_same_measure_in_metrics_and_dimensions(
 ) -> None:
     """A metric for each payer is the same as the dimension of the payer. Only the order without a payer has no dimension."""
     values = ("SUM(amount)", "COUNT(*)", "COUNT(customer_id)", "MEDIAN(amount)")
-    metric_names = ("total_paid", "payments", "payments_with_customer", "median_paid", "payments_as_sum")
+    metric_names = (
+        "total_paid",
+        "payments",
+        "payments_with_customer",
+        "median_paid",
+        "payments_as_sum",
+        "payments_with_customer_as_count",
+    )
     _check_rows(
         engine,
         reference_database.execute(
             f"SELECT payer_id, {', '.join(f'CASE WHEN payer_id IS NOT NULL THEN {value} END' for value in values)}, "
-            f"{', '.join(values)}, COUNT(*) FROM orders GROUP BY payer_id"
+            f"{', '.join(values)}, COUNT(*), COUNT(customer_id) FROM orders GROUP BY payer_id"
         ).fetchall(),
         metric_names,
         (
@@ -752,14 +767,20 @@ def test_metric_with_where(
     ddl_sql_client: SqlClientWithDDLMethods, engine: EhatEngine, ehat_test_configuration: EhatTestConfiguration
 ) -> None:
     """The engine doesn't validate the manifest, but it doesn't return a number without the `where` either."""
-    yaml = f"{_YAML}---\nmetric: {{name: large_payments, type: simple, type_params: {{measure: large_orders}}}}\n"
+    own_aggregation = "metric_aggregation_params: {semantic_model: orders, agg: sum}"
+    yaml = (
+        f"{_YAML}---\nmetric: {{name: large_payments, type: simple, type_params: {{measure: large_orders}}}}\n"
+        f"---\nmetric:\n  name: large_payments_as_sum\n  type: simple\n"
+        f"  type_params: {{measure: large_orders, {own_aggregation}}}\n"
+    )
     manifest = _load_manifest(yaml, ehat_test_configuration.ehat_source_schema, is_transformed=True)
     other_engine = EhatEngineTestFixture.from_parameters(ddl_sql_client, manifest).ehat_engine
     _check_rows(other_engine, ((310,),), ("revenue",), ())
-    with pytest.raises(InvalidManifestException, match="Metrics can't have a `where`"):
-        other_engine.query(
-            EhatQueryRequest.create(metric_names=("large_payments",), sql_optimization_level=SqlOptimizationLevel.O0)
-        )
+    for metric_name in ("large_payments", "large_payments_as_sum"):
+        with pytest.raises(InvalidManifestException, match="Metrics can't have a `where`"):
+            other_engine.query(
+                EhatQueryRequest.create(metric_names=(metric_name,), sql_optimization_level=SqlOptimizationLevel.O0)
+            )
 
 
 def test_same_sql_after_loading_again() -> None:

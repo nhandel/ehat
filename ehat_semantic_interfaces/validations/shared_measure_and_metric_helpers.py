@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Literal, Optional, Sequence, Union
+from typing import Iterable, List, Literal, Optional, Sequence, Union
 
 from typing_extensions import assert_never
 
@@ -172,6 +172,16 @@ class SharedMeasureAndMetricHelpers:
             conversion_params.conversion_measure if conversion_params is not None else None,
         )
         return tuple(input_measure.measure_reference for input_measure in input_measures if input_measure is not None)
+
+    @staticmethod
+    def find_problems_for_metrics(agg: AggregationType, where: Optional[str]) -> Iterable[str]:
+        """Return what only dimensions support."""
+        if agg is AggregationType.ANY:
+            yield "`any` is true or false, and the value of a metric has to be a number."
+        if agg.uses_one_row:
+            yield f"`{agg.value}` isn't available for metrics yet, only for dimensions."
+        if where is not None:
+            yield "`where` isn't available for metrics yet, only for dimensions. Use a `filter` in the metric instead."
 
     @staticmethod
     def find_agg_time_dimension_name(semantic_model: SemanticModel, measure: Measure) -> Optional[str]:
