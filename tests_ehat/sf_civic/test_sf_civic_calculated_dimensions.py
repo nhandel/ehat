@@ -273,7 +273,12 @@ def test_exists_in_definition(sf_civic_manifest: PydanticSemanticManifest, expr:
 def test_yaml_of_top_level_dimensions(sf_civic_manifest: PydanticSemanticManifest) -> None:
     """The file in the example is what ehat reads, and the manifest for the tests has the same definitions."""
     path = Path(__file__).resolve().parents[2] / "examples" / "sf_civic" / "top_level_dimensions.yml"
-    result = parse_yaml_files_to_semantic_manifest([YamlConfigFile(filepath=str(path), contents=path.read_text())])
+    result = parse_yaml_files_to_semantic_manifest(
+        [
+            YamlConfigFile(filepath=str(path), contents=path.read_text()),
+            YamlConfigFile(filepath="project.yml", contents="project_configuration: {time_spines: []}"),
+        ]
+    )
     assert not result.issues.has_blocking_issues
     dimensions = {dimension.name: dimension for dimension in sf_civic_manifest.dimensions}
     assert len(dimensions) > 0

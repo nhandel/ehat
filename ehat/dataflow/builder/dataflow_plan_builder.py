@@ -2630,7 +2630,7 @@ class DataflowPlanBuilder:
         # Historical dimensions are valid on the fact date. Resolve them before
         # replacing it with a cumulative window date or an offset date.
         join_targets: Sequence[JoinDescription] = source_node_recipe.join_targets
-        # These are always added together with the joins, as the joins have their inputs.
+        # If there are joins, these are added together with them, as the joins can have their inputs.
         dimension_calculations = source_node_recipe.dimension_calculations
         # The dates that become balance dates when transactions are expanded to the dates that they count towards.
         balance_date_specs = base_required_agg_time_dimension_specs
@@ -2679,7 +2679,7 @@ class DataflowPlanBuilder:
             if not join_after_expansion:
                 join_targets = ()
                 dimension_calculations = ()
-        elif (join_targets or dimension_calculations) and (
+        elif join_targets and (
             source_calendars
             or input_offsets
             or (

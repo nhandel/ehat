@@ -60,7 +60,10 @@ _TABLES = {
         (4, NULL, 'packed', 13, TIMESTAMP '2020-01-03'),
         (5, 99, 'packed', 17, TIMESTAMP '2020-01-03')
     ) AS t (item_id, order_id, status, quantity, sold_at)""",
-    "tl_returns": """(VALUES (1, 1), (2, 2), (3, 3), (4, 4), (5, NULL)) AS t (return_id, item_id)""",
+    # Each item was exchanged for one from order 2, which isn't the order that the item is from.
+    "tl_returns": """(VALUES
+        (1, 1, 2), (2, 2, 2), (3, 3, 2), (4, 4, 2), (5, NULL, 2)
+    ) AS t (return_id, item_id, new_order_id)""",
     "tl_refunds": """(VALUES (1, 1), (2, 3)) AS t (refund_id, return_id)""",
     # The account of a shipment can be from another customer than the order.
     "tl_shipments": """(VALUES (1, 1, 'a2'), (2, 3, 'a1'), (3, 1, 'a2')) AS t (shipment_id, order_id, account_id)""",
@@ -147,6 +150,7 @@ semantic_model:
   entities:
     - {name: return, type: primary, expr: return_id}
     - {name: item, type: foreign, expr: item_id}
+    - {name: order, type: foreign, expr: new_order_id}
   measures:
     - {name: returns, expr: "1", agg: sum, create_metric: true}
   dimensions:
