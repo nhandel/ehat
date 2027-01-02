@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class AggregatedDimensionJoiner:
-    """Adds dimensions with an `aggregation` to the nodes that have the key of the entity, so that they can be used in joins.
+    """Adds dimensions with a `measure` to the nodes that have the key of the entity, so that they can be used in joins.
 
     e.g. `is_gift` for each `order` is calculated from the tags. It's joined to the `order` of any table, such as items. No
     table with a row for each order is needed, and it doesn't matter if there is one.
@@ -41,7 +41,7 @@ class AggregatedDimensionJoiner:
         self._node_data_set_resolver = node_data_set_resolver
 
     def select_specs(self, linkable_specs: LinkableSpecSet) -> Tuple[LinkableInstanceSpec, ...]:
-        """Return the specs of dimensions with an `aggregation`, e.g. `item__order__is_gift`."""
+        """Return the specs of dimensions with a `measure`, e.g. `item__order__is_gift`."""
         return tuple(
             spec
             for spec in (*linkable_specs.dimension_specs, *linkable_specs.time_dimension_specs)
@@ -90,7 +90,7 @@ class AggregatedDimensionJoiner:
             # Without a metric, no other table has to be joined to get to the key.
             (entity_link,) = spec.entity_links
             aggregated_dimension = self._get_aggregated_dimension(spec)
-            entity_reference = EntityReference(aggregated_dimension.entity_name)
+            entity_reference = EntityReference(aggregated_dimension.entity.name)
             # This has the name of the entity, so that it's never the key of something else in the same table.
             marker_name = f"ehat__row_of_{entity_reference.element_name}"
             marker_spec = EntitySpec(marker_name, (entity_link,))

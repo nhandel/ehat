@@ -902,6 +902,14 @@ class SqlFunction(Enum):
                 f"Unhandled aggregation type {aggregation_type} - this should have been transformed to SUM "
                 "during model parsing."
             )
+        elif (
+            aggregation_type is AggregationType.ANY
+            or aggregation_type is AggregationType.MIN_BY
+            or aggregation_type is AggregationType.MAX_BY
+        ):
+            raise RuntimeError(
+                f"Metrics can't have {aggregation_type}, which should have been an error in the validation."
+            )
         else:
             assert_values_exhausted(aggregation_type)
 
@@ -915,6 +923,9 @@ NonPercentileAggregationType = Literal[
     AggregationType.AVERAGE,
     AggregationType.MEDIAN,
     AggregationType.COUNT,
+    AggregationType.ANY,
+    AggregationType.MIN_BY,
+    AggregationType.MAX_BY,
 ]
 
 

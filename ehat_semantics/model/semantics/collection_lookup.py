@@ -110,7 +110,7 @@ class CollectionLookup:
 
     def _create_fields(self, model: SemanticModel, entity_reference: EntityReference) -> Iterable[CollectionField]:
         element_references = (
-            *(dimension.reference for dimension in model.dimensions if dimension.aggregation is None),
+            *(dimension.reference for dimension in model.dimensions if dimension.measure is None),
             *(entity.reference for entity in model.entities),
         )
         for element_reference in element_references:
@@ -150,7 +150,7 @@ class CollectionLookup:
                     )
                 ):
                     for dimension in linked_model.dimensions:
-                        if dimension.aggregation is not None:
+                        if dimension.measure is not None:
                             continue
                         yield CollectionField(
                             name=DUNDER.join((link.reference.element_name, dimension.name)),

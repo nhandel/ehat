@@ -198,7 +198,7 @@ class NodeEvaluatorForLinkableInstances:
             node_data_set_resolver: Figures out what data set is output by a node.
             time_spine_node: If nodes_available_for_joins contains a time spine node, it should be identical to this
             one as there is logic to check for equality.
-            aggregated_dimension_specs: The needed dimensions that have an `aggregation`.
+            aggregated_dimension_specs: The needed dimensions that have a `measure`.
         """
         self._semantic_model_lookup = semantic_model_lookup
         self._nodes_available_for_joins = nodes_available_for_joins

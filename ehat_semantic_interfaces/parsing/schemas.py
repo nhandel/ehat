@@ -30,6 +30,9 @@ aggregation_type_values = [
     "COUNT",
     "PERCENTILE",
     "MEDIAN",
+    "ANY",
+    "MIN_BY",
+    "MAX_BY",
 ]
 aggregation_type_values += [x.lower() for x in aggregation_type_values]
 
@@ -53,21 +56,6 @@ time_granularity_values += [x.lower() for x in time_granularity_values]
 
 dimension_type_values = ["CATEGORICAL", "TIME"]
 dimension_type_values += [x.lower() for x in dimension_type_values]
-
-dimension_aggregation_type_values = [
-    "ANY",
-    "COUNT",
-    "COUNT_DISTINCT",
-    "SUM",
-    "AVERAGE",
-    "MEDIAN",
-    "PERCENTILE",
-    "MIN",
-    "MAX",
-    "MIN_BY",
-    "MAX_BY",
-]
-dimension_aggregation_type_values += [x.lower() for x in dimension_aggregation_type_values]
 
 # DataType is a plain Enum (not ExtendedEnum), so parsing is case-sensitive; only its canonical
 # lowercase values are accepted here.
@@ -300,6 +288,7 @@ aggregation_type_params_schema = {
         "percentile": {"type": "number"},
         "use_discrete_percentile": {"type": "boolean"},
         "use_approximate_percentile": {"type": "boolean"},
+        "order_by": {"type": "string"},
     },
     "additionalProperties": False,
 }
@@ -328,6 +317,7 @@ measure_schema = {
         },
         "expr": {"type": ["string", "integer", "boolean"]},
         "agg_params": {"$ref": "aggregation_type_params_schema"},
+        "where": {"type": "string"},
         "create_metric": {"type": "boolean"},
         "create_metric_display_name": {"type": "string"},
         "non_additive_dimension": {
@@ -350,20 +340,6 @@ dimension_config_schema = {
     "additionalProperties": False,
 }
 
-dimension_aggregation_schema = {
-    "$id": "dimension_aggregation_schema",
-    "type": "object",
-    "properties": {
-        "per": {"type": "string"},
-        "agg": {"enum": dimension_aggregation_type_values},
-        "order_by": {"type": "string"},
-        "where": {"type": "string"},
-        "percentile": {"type": "number"},
-    },
-    "additionalProperties": False,
-    "required": ["per", "agg"],
-}
-
 dimension_schema = {
     "$id": "dimension_schema",
     "type": "object",
@@ -377,7 +353,8 @@ dimension_schema = {
         "datatype": {"enum": data_type_values},
         "is_partition": {"type": "boolean"},
         "expr": {"type": ["string", "boolean"]},
-        "aggregation": {"$ref": "dimension_aggregation_schema"},
+        "measure": {"type": "string"},
+        "entity": {"type": "string"},
         "type_params": {"$ref": "dimension_type_params_schema"},
         "label": {"type": "string"},
         "config": {"$ref": "dimension_config_schema"},
@@ -640,7 +617,6 @@ schema_store = {
     entity_schema["$id"]: entity_schema,
     measure_schema["$id"]: measure_schema,
     dimension_schema["$id"]: dimension_schema,
-    dimension_aggregation_schema["$id"]: dimension_aggregation_schema,
     validity_params_schema["$id"]: validity_params_schema,
     dimension_type_params_schema["$id"]: dimension_type_params_schema,
     aggregation_type_params_schema["$id"]: aggregation_type_params_schema,

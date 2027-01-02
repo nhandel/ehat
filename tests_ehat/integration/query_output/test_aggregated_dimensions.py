@@ -1,4 +1,4 @@
-"""Tests dimensions of an order that are calculated from its tags, such as `{per: order, agg: any}`.
+"""Tests dimensions of an order that are calculated from its tags, such as `{measure: gift_tags, entity: order}`.
 
 `test_aggregations.py` has the other ways to calculate a value.
 
@@ -33,6 +33,7 @@ from ehat.sql.render.redshift import RedshiftSqlPlanRenderer
 from ehat.sql.render.snowflake import SnowflakeSqlPlanRenderer
 from ehat.sql.render.sql_plan_renderer import DefaultSqlPlanRenderer
 from ehat_semantic_interfaces.references import SemanticModelReference
+from ehat_semantic_interfaces.type_enums import AggregationType
 from tests_ehat.integration.conftest import IntegrationTestHelpers
 from tests_ehat.integration.query_output.test_exists_filters import (
     _DAY_1,
@@ -60,22 +61,30 @@ _ORDER_DIMENSIONS = """    # To compare with `is_gift`.
     - {name: sql_of_the_warehouse, type: categorical, expr: "EXISTS (SELECT 1 FROM $schema.fo_order_tags WHERE tag_id * 40 = amount)"}
 """
 _TAG_NAME = "    - {name: tag_name, type: categorical}\n"
-_TAG_DIMENSIONS = """    - {name: is_gift, type: categorical, expr: "tag_name = 'gift'", aggregation: {per: order, agg: any}}
-    - {name: has_tag, type: categorical, expr: "TRUE", aggregation: {per: order, agg: any}}
-    - {name: is_popular, type: categorical, expr: "tagged_at >= '2020-03-01'", aggregation: {per: label, agg: any}}
+_TAG_COUNT = '    - {name: tag_count, expr: "1", agg: sum, create_metric: true}\n'
+_TAG_MEASURES = """    - {name: gift_tags, agg: any, expr: "tag_name = 'gift'"}
+    - {name: any_tags, agg: any, expr: "TRUE"}
+    - {name: recent_tags, agg: any, expr: "tagged_at >= '2020-03-01'"}
+"""
+_TAG_DIMENSIONS = """    - {name: is_gift, type: categorical, measure: gift_tags, entity: order}
+    - {name: has_tag, type: categorical, measure: any_tags, entity: order}
+    - {name: is_popular, type: categorical, measure: recent_tags, entity: label}
 """
 _NOTE_TYPE = "    - {name: type, type: categorical}\n"
-_HAS_PUBLIC_NOTE = """    - name: has_public_note
-      type: categorical
-      expr: note_id > 0
-      aggregation: {per: order, agg: any, where: type = 'public'}
+_HAS_PUBLIC_NOTE = """    - {name: has_public_note, type: categorical, measure: public_notes, entity: order}
+  measures:
+    - {name: public_notes, agg: any, expr: note_id > 0, where: type = 'public'}
 """
 _REVIEWED_AT = "    - {name: reviewed_at, type: time, type_params: {time_granularity: day}}\n"
-_HAS_REVIEW = "    - {name: has_review, type: categorical, expr: true, aggregation: {per: customer, agg: any}}\n"
+_REVIEW_COUNT = '    - {name: reviews, expr: "1", agg: sum, create_metric: true}\n'
+_ANY_REVIEWS = "    - {name: any_reviews, agg: any, expr: true}\n"
+_HAS_REVIEW = "    - {name: has_review, type: categorical, measure: any_reviews, entity: customer}\n"
 _MANIFEST_WITH_DIMENSIONS_YAML = (
     _MANIFEST_YAML.replace(_ORDER_STATUS, _ORDER_DIMENSIONS + _ORDER_STATUS)
+    .replace(_TAG_COUNT, _TAG_COUNT + _TAG_MEASURES)
     .replace(_TAG_NAME, _TAG_NAME + _TAG_DIMENSIONS)
     .replace(_NOTE_TYPE, _NOTE_TYPE + _HAS_PUBLIC_NOTE)
+    .replace(_REVIEW_COUNT, _REVIEW_COUNT + _ANY_REVIEWS)
     .replace(_REVIEWED_AT, _REVIEWED_AT + _HAS_REVIEW)
     + """---
 semantic_model:
@@ -453,9 +462,14 @@ def test_tags_are_only_read_for_queries_that_need_them(engine: EhatEngine) -> No
             "Dimension `ordered_at` in semantic model `orders`",
         ),
         (
-            "aggregation: {per: order, agg: any}",
-            'aggregation: {per: order, agg: max_by, order_by: "EXISTS(order__tags)"}',
-            "Dimension `is_gift` in semantic model `order_tags`",
+            "agg: any, expr: \"tag_name = 'gift'\"",
+            'agg: max_by, expr: tag_name, agg_params: {order_by: "EXISTS(order__tags)"}',
+            "Measure `gift_tags` in semantic model `order_tags`",
+        ),
+        (
+            "where: type = 'public'",
+            'where: "EXISTS(order__tags)"',
+            "Measure `public_notes` in semantic model `order_notes`",
         ),
     ),
 )
@@ -465,7 +479,8 @@ def test_exists_in_expr(it_helpers: IntegrationTestHelpers, old: str, new: str, 
     if manifest_yaml == _MANIFEST_WITH_DIMENSIONS_YAML:
         pytest.fail(f"{old} isn't in the manifest")
     with pytest.raises(
-        SemanticManifestConfigurationError, match=f"{message}(.|\n)*aggregation: {{per: order, agg: any}}"
+        SemanticManifestConfigurationError,
+        match=f"{message}(.|\n)*name: is_gift, type: categorical, measure: gift_tags, entity: order",
     ):
         _create_engine(it_helpers, manifest_yaml)
 
@@ -509,11 +524,10 @@ def test_listed_dimension(engine: EhatEngine) -> None:
     """It's listed like other dimensions, with the definition."""
     dimensions = {dimension.dunder_name: dimension for dimension in engine.list_dimensions(["revenue"])}
     dimension = dimensions["order__is_gift"]
-    aggregation = dimension.aggregation
     if (
-        dimension.expr != "tag_name = 'gift'"
-        or aggregation is None
-        or aggregation.per != "order"
+        dimension.expr is not None
+        or dimension.measure is None
+        or (dimension.measure.agg, dimension.measure.expr) != (AggregationType.ANY, "tag_name = 'gift'")
         or dimension.semantic_model_reference != SemanticModelReference("order_tags")
     ):
         pytest.fail(f"Unexpected definition: {dimension}")

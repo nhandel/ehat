@@ -40,7 +40,7 @@ class AggregatedDimensionLookup:
             (query_name, aggregated_dimension.dimension.name): aggregated_dimension
             for aggregated_dimension in find_aggregated_dimensions(self._semantic_models)
             for entity_name, query_name in sorted(query_names)
-            if entity_name == aggregated_dimension.entity_name
+            if entity_name == aggregated_dimension.entity.name
         }
 
     @cached_property
@@ -81,7 +81,7 @@ class AggregatedDimensionLookup:
         return tuple(
             aggregated_dimension
             for aggregated_dimension in self._element_to_dimension.values()
-            if aggregated_dimension.entity_name == entity_name
+            if aggregated_dimension.entity.name == entity_name
         )
 
     @staticmethod
@@ -91,12 +91,10 @@ class AggregatedDimensionLookup:
             for entity in semantic_model.entities:
                 yield f"Entity `{entity.reference.element_name}` {in_model}", entity.expr
             for measure in semantic_model.measures:
-                yield f"Measure `{measure.name}` {in_model}", measure.expr
+                for expr in (measure.expr, measure.where, measure.agg_params.order_by if measure.agg_params else None):
+                    yield f"Measure `{measure.name}` {in_model}", expr
             for dimension in semantic_model.dimensions:
                 yield f"Dimension `{dimension.name}` {in_model}", dimension.expr
-                if dimension.aggregation is not None:
-                    yield f"Dimension `{dimension.name}` {in_model}", dimension.aggregation.where
-                    yield f"Dimension `{dimension.name}` {in_model}", dimension.aggregation.order_by
         for metric in semantic_manifest.metrics:
             yield f"Metric `{metric.name}`", metric.type_params.expr
 
@@ -110,11 +108,11 @@ class AggregatedDimensionLookup:
             has_exists = True
         if has_exists:
             raise SemanticManifestConfigurationError(
-                f"{description} can't have an EXISTS in its definition. Define a dimension in the semantic model with the rows "
-                f"instead, e.g. in the one with the tags of an order:\n"
-                f"  - name: is_gift\n"
-                f"    type: categorical\n"
-                f"    expr: tag_name = 'gift'\n"
-                f"    aggregation: {{per: order, agg: any}}\n"
+                f"{description} can't have an EXISTS in its definition. Define a measure and a dimension in the semantic model "
+                f"with the rows instead, e.g. in the one with the tags of an order:\n"
+                f"  measures:\n"
+                f"    - {{name: gift_tags, agg: any, expr: tag_name = 'gift'}}\n"
+                f"  dimensions:\n"
+                f"    - {{name: is_gift, type: categorical, measure: gift_tags, entity: order}}\n"
                 f"Then use `order__is_gift` in a group-by or a filter. The definition has: {expr}"
             )

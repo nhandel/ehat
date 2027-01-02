@@ -60,7 +60,7 @@ class TimeDimensionSubgraphGenerator(SemanticSubgraphGenerator):
 
         # These aren't dates of the rows, see `AggregatedDimensionSubgraphGenerator`.
         aggregated_dimension_names = {
-            dimension.name for dimension in lookup.semantic_model.dimensions if dimension.aggregation is not None
+            dimension.name for dimension in lookup.semantic_model.dimensions if dimension.measure is not None
         }
         for time_dimension_name, time_grain in lookup.time_dimension_name_to_grain.items():
             if time_dimension_name in aggregated_dimension_names:

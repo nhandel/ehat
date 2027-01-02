@@ -11,7 +11,6 @@ from ehat_semantic_interfaces.references import (
 )
 from ehat_semantic_interfaces.type_enums import (
     DataType,
-    DimensionAggregationType,
     DimensionType,
     TimeGranularity,
 )
@@ -49,45 +48,6 @@ class DimensionTypeParams(Protocol):
     @property
     @abstractmethod
     def validity_params(self) -> Optional[DimensionValidityParams]:  # noqa: D102
-        pass
-
-
-class DimensionAggregation(Protocol):
-    """Calculates a dimension of an entity from the many rows that belong to it.
-
-    e.g. in the semantic model `tags`, `{per: order, agg: any}` with the `expr` `tag_name = 'gift'` says whether an order has a
-    gift tag.
-
-    `expr`, `order_by` and `where` are SQL on the columns of the table with the rows, e.g. `tags`.
-    """
-
-    @property
-    @abstractmethod
-    def per(self) -> str:
-        """The foreign entity in the semantic model with the rows, or its role."""
-        pass
-
-    @property
-    @abstractmethod
-    def agg(self) -> DimensionAggregationType:  # noqa: D102
-        pass
-
-    @property
-    @abstractmethod
-    def order_by(self) -> Optional[str]:
-        """Chooses the row for `min_by` and `max_by`. NULL is the last choice."""
-        pass
-
-    @property
-    @abstractmethod
-    def where(self) -> Optional[str]:
-        """If set, only the rows that meet this condition are used."""
-        pass
-
-    @property
-    @abstractmethod
-    def percentile(self) -> Optional[float]:
-        """Only for `percentile`, and between 0 and 1, e.g. 0.9."""
         pass
 
 
@@ -136,8 +96,14 @@ class Dimension(Protocol):
 
     @property
     @abstractmethod
-    def aggregation(self) -> Optional[DimensionAggregation]:
-        """If set, the value is calculated from many rows, and `expr` is the value in each of them."""
+    def measure(self) -> Optional[str]:
+        """If set, the value is calculated from many rows with this measure of the same semantic model, e.g. `gift_tags`."""
+        pass
+
+    @property
+    @abstractmethod
+    def entity(self) -> Optional[str]:
+        """Set together with `measure`. The foreign entity that has the value, or its role, e.g. `order`."""
         pass
 
     @property

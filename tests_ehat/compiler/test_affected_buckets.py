@@ -51,24 +51,30 @@ semantic_model:
     - {{name: order, type: primary, expr: order_id}}
     - {{name: buyer, type: foreign, expr: buyer_id}}
     - {{name: order, role: first_order, type: foreign, expr: first_order_id, related_name: later_orders}}
+  measures:
+    - {{name: first_ordered, agg: min, expr: ordered_at}}
+    - {{name: store_orders, agg: any, expr: channel = 'store'}}
+    - {{name: latest_channel, agg: max_by, expr: channel, agg_params: {{order_by: ordered_at}}}}
+    - {{name: mean_amount, agg: average, expr: amount}}
+    - {{name: middle_amount, agg: median, expr: amount}}
   dimensions:
     - {{name: ordered_at, type: time, type_params: {{time_granularity: day}}}}
     - {{name: channel, type: categorical}}
     - name: first_order_at
       type: time
       type_params: {{time_granularity: day}}
-      expr: ordered_at
-      aggregation: {{per: buyer, agg: min}}
+      measure: first_ordered
+      entity: buyer
     - name: has_store_order
       type: categorical
-      expr: channel = 'store'
-      aggregation: {{per: buyer, agg: any}}
+      measure: store_orders
+      entity: buyer
     - name: last_channel
       type: categorical
-      expr: channel
-      aggregation: {{per: buyer, agg: max_by, order_by: ordered_at}}
-    - {{name: average_amount, type: categorical, expr: amount, aggregation: {{per: buyer, agg: average}}}}
-    - {{name: median_amount, type: categorical, expr: amount, aggregation: {{per: buyer, agg: median}}}}
+      measure: latest_channel
+      entity: buyer
+    - {{name: average_amount, type: categorical, measure: mean_amount, entity: buyer}}
+    - {{name: median_amount, type: categorical, measure: middle_amount, entity: buyer}}
 ---
 semantic_model:
   name: tags
@@ -77,9 +83,11 @@ semantic_model:
   entities:
     - {{name: tag, type: primary, expr: tag_id}}
     - {{name: order, type: foreign, expr: order_id}}
+  measures:
+    - {{name: gift_tags, agg: any, expr: tag_name = 'gift'}}
   dimensions:
     - {{name: tag_name, type: categorical}}
-    - {{name: is_gift, type: categorical, expr: tag_name = 'gift', aggregation: {{per: order, agg: any}}}}
+    - {{name: is_gift, type: categorical, measure: gift_tags, entity: order}}
     - {{name: tagged_at, type: time, type_params: {{time_granularity: day}}}}
 ---
 semantic_model:
@@ -329,7 +337,7 @@ _FIRST_ORDER = (
     ),
 )
 def test_rows_of_other_dates(saved_query: str, change: ChangedDates, change_sql: str, is_mapped: bool) -> None:
-    """A new tag or order can change other days if an `EXISTS`, `EACH` or `aggregation` reads the table.
+    """A new tag or order can change other days if an `EXISTS`, `EACH` or `measure` reads the table.
 
     The table also has a metric of the query, so its dates could be mapped to days otherwise.
     """

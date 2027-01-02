@@ -66,7 +66,7 @@ class UnableToSatisfyQueryError(CustomerFacingSemanticException):  # noqa: D101
 
 
 class MissingMetricError(UnableToSatisfyQueryError):
-    """A query without a metric has dimensions with an `aggregation`, such as `order__is_gift`, that need one here."""
+    """A query without a metric has dimensions with a `measure`, such as `order__is_gift`, that need one here."""
 
     def __init__(self, error_name: str, dimension_name: Optional[str]) -> None:
         """The dimension is the one that needs a metric, or None if it's only a problem together with others."""

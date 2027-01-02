@@ -24,6 +24,7 @@ from ehat_semantic_interfaces.validations.labels import (
 )
 from ehat_semantic_interfaces.validations.measures import (
     CountAggregationExprRule,
+    MeasureAggregationRule,
     MeasureConstraintAliasesRule,
     MeasuresNonAdditiveDimensionRule,
     MetricMeasuresRule,
@@ -111,6 +112,7 @@ class SemanticManifestValidator(Generic[SemanticManifestT]):
         SimpleMetricExprRule[SemanticManifestT](),
         DefaultPathRule[SemanticManifestT](),
         AggregatedDimensionRule[SemanticManifestT](),
+        MeasureAggregationRule[SemanticManifestT](),
     )
 
     def __init__(

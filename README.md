@@ -145,7 +145,8 @@ row for each tag, where an order can be in many of them.
 
 ### Calculate one value for each order
 
-Define a dimension in the model that has the rows, with an `aggregation`. `per` is the entity that gets the value:
+Put the calculation in a measure of the model that has the rows. Then point a dimension of the same model to it: `measure` is
+the calculation, and `entity` is what gets the value:
 
 ```yaml
 semantic_model:
@@ -153,31 +154,40 @@ semantic_model:
   entities:
     - {name: order_tag, type: primary, expr: id}
     - {name: order, type: foreign, expr: order_id, related_name: tags}
+  measures:
+    - {name: gift_tags, agg: any, expr: tag_name = 'gift'}
+    - {name: tag_count, agg: count}
   dimensions:
-    - {name: is_gift, type: categorical, expr: tag_name = 'gift', aggregation: {per: order, agg: any}}
+    - {name: is_gift, type: categorical, measure: gift_tags, entity: order}
+    - {name: number_of_tags, type: categorical, measure: tag_count, entity: order}
 ---
 semantic_model:
   name: shipments
   entities:
     - {name: shipment, type: primary, expr: shipment_id}
     - {name: order, type: foreign, expr: order_id}
-  dimensions:
-    - name: latest_status
-      type: categorical
+  measures:
+    - name: last_status
+      agg: max_by
       expr: status
-      aggregation: {per: order, agg: max_by, order_by: shipped_at}
+      where: status <> 'cancelled'
+      agg_params: {order_by: shipped_at}
+  dimensions:
+    - {name: latest_status, type: categorical, measure: last_status, entity: order}
 ---
 semantic_model:
   name: orders
   entities:
     - {name: order, type: primary, expr: order_id}
     - {name: customer, type: foreign, expr: customer_id}
+  measures:
+    - {name: first_ordered, agg: min, expr: ordered_at}
   dimensions:
     - name: first_order_at
       type: time
       type_params: {time_granularity: day}
-      expr: ordered_at
-      aggregation: {per: customer, agg: min}
+      measure: first_ordered
+      entity: customer
 ```
 
 Then `order__is_gift`, `order__latest_status` and `customer__first_order_at__month` work like any other field, in a group-by and in
@@ -187,19 +197,27 @@ a model of the orders, and it makes no difference if there is one.
 | `agg` | Value for an order | Without any rows |
 | --- | --- | --- |
 | `any` | Whether `expr` is true for at least one row | false |
-| `count` | The number of rows. It has no `expr` | 0 |
+| `count` | The number of rows, or with an `expr`, the number of values that aren't NULL | 0 |
 | `count_distinct` | The number of different values | 0 |
 | `sum` | The sum, or NULL if all values are NULL | 0 |
 | `average`, `median` | The average or median, with decimals. NULL values don't count | NULL |
-| `percentile` | The exact percentile, such as `percentile: 0.9` in the `aggregation`. If it's between two values, so is the result | NULL |
+| `percentile` | The exact percentile, such as `agg_params: {percentile: 0.9}`. If it's between two values, so is the result | NULL |
 | `min`, `max` | The lowest or highest value | NULL |
 | `min_by`, `max_by` | The value in the row with the lowest or highest `order_by`, also if it's NULL | NULL |
 
+- `type: categorical` also fits numbers, such as `number_of_tags`.
 - `expr`, `order_by` and the optional `where` are SQL for the columns of the table with the rows. `where` selects the rows to
-  use, such as `where: status <> 'cancelled'`.
+  use. `order_by` is for `min_by` and `max_by`.
+- `entity` can also be the `role` of an entity. A dimension without `measure` and `entity` describes the primary entity, as
+  always.
+- A metric can use the same measure, so the formula is only there once. Only such a measure needs a date
+  (`agg_time_dimension`). Metrics can't use `any`, as true or false isn't a number. `min_by`, `max_by` and `where` aren't
+  available in metrics yet.
+- The measure and the dimension need different names.
 - Is something true for every row? Use `any` with the opposite condition, such as `status IS NULL OR status <> 'delivered'`, and
   `NOT` in the filter. An order without any rows is included too.
-- To count the rows with a condition, use `count` with `where`.
+- To count the rows with a condition, use `count` with `where`. It's the only `agg` that doesn't use the column with the name
+  of the measure if there's no `expr`.
 - Averages, medians and percentiles are floating-point numbers, so don't compare them with `=`. Very close values can differ in
   the last digit.
 - For `min_by` and `max_by`, rows without an `order_by` come last. If several have the same one, the lowest or highest key of the
@@ -214,7 +232,9 @@ a model of the orders, and it makes no difference if there is one.
 - The name has one definition. If the model of the orders also has an `is_gift`, that's an error.
 
 Not available: models with validity windows or partitions, fields of other models in `expr`, and metrics that use such a
-dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`.
+dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`. `sum_boolean`,
+`non_additive_dimension`, `use_discrete_percentile` and `use_approximate_percentile` aren't available in a measure that a
+dimension uses. Instead of `sum_boolean`, use `count` with `where`.
 
 ### One row for each tag
 
