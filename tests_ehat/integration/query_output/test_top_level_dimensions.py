@@ -21,6 +21,7 @@ from collections.abc import Iterator, Sequence
 
 import pytest
 from ehat_semantics.errors.error_classes import InvalidQueryException, UnableToSatisfyQueryError
+from ehat_semantics.specs.query_param_implementations import DimensionOrEntityParameter
 
 from ehat.engine.ehat_engine import EhatEngine, EhatQueryRequest
 from ehat.sql.optimizer.optimization_levels import SqlOptimizationLevel
@@ -456,6 +457,25 @@ def test_order_by(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> Non
         kinds = [row[0] for row in it_helpers.sql_client.query(sql).rows]
         if kinds != expected_kinds:
             pytest.fail(f"Expected {expected_kinds}, got {kinds} from\n{sql}")
+
+
+def test_output_with_the_name_of_an_input(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """The query can give the dimension a name that the `expr` also uses."""
+    for level in (SqlOptimizationLevel.O0, SqlOptimizationLevel.O5):
+        sql = engine.explain(
+            EhatQueryRequest.create(
+                metric_names=("revenue",),
+                group_by=(
+                    DimensionOrEntityParameter("order__order_kind", alias="status"),
+                    DimensionOrEntityParameter("order__status", alias="is_gift"),
+                ),
+                where_constraints=("{{ Dimension('order__order_kind') }} = 'gift'",),
+                sql_optimization_level=level,
+            )
+        ).sql_statement.sql
+        rows = [tuple(row) for row in it_helpers.sql_client.query(sql).rows]
+        if rows != [("gift", "open", 30)]:
+            pytest.fail(f"Got {rows} from\n{sql}")
 
 
 @pytest.mark.parametrize(

@@ -176,6 +176,9 @@
   "top_level_dimension": {
     "not_compiled": "its `permit__inspection_state` isn't a dimension"
   },
+  "top_level_dimension_by_fiscal_quarter": {
+    "not_compiled": "its group by's custom granularity `sf_fiscal_quarter` isn't converted"
+  },
   "top_level_dimension_for_rows_without_a_permit": {
     "not_compiled": "its `permit__inspection_state` isn't a dimension"
   },

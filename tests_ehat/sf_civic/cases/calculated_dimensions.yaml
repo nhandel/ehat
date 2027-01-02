@@ -202,3 +202,16 @@
   metricflow_v2:
     cause: converter
     about: "As in top_level_dimension."
+
+- name: top_level_dimension_by_fiscal_quarter
+  about: "permit_0 was filed in December, which is in the city's second fiscal quarter."
+  metrics: [permits_filed]
+  group_by: [metric_time__sf_fiscal_quarter, permit__inspection_state]
+  columns: [metric_time__sf_fiscal_quarter, permit__inspection_state, permits_filed]
+  rows:
+    - [2025-10-01, "failed", 1]
+    - [2026-01-01, "issued", 1]
+    - [2026-01-01, "not visited", 3]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
