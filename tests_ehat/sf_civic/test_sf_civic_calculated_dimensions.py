@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
 import pytest
@@ -19,7 +20,11 @@ from ehat_semantic_interfaces.implementations.filters.where_filter import (
 from ehat_semantic_interfaces.implementations.saved_query import PydanticSavedQuery, PydanticSavedQueryQueryParams
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
 from ehat_semantic_interfaces.implementations.top_level_dimension import PydanticTopLevelDimension
+from ehat_semantic_interfaces.parsing.dir_to_model import parse_yaml_files_to_semantic_manifest
+from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
 from ehat_semantic_interfaces.type_enums import DimensionType
+from ehat_semantic_interfaces.validations.top_level_dimensions import TopLevelDimensionRule
+from ehat_semantic_interfaces.validations.validator_helpers import ValidationIssueLevel
 
 logger = logging.getLogger(__name__)
 
@@ -263,3 +268,95 @@ def test_exists_in_definition(sf_civic_manifest: PydanticSemanticManifest, expr:
     with pytest.raises(EhatQueryError) as exception_info:
         EhatCompiler(manifest, SqlEngine.DUCKDB).compile(("permits_filed",))
     assert exception_info.value.code == "INVALID_MANIFEST"
+
+
+def test_yaml_of_top_level_dimensions(sf_civic_manifest: PydanticSemanticManifest) -> None:
+    """The file in the example is what ehat reads, and the manifest for the tests has the same definitions."""
+    path = Path(__file__).resolve().parents[2] / "examples" / "sf_civic" / "top_level_dimensions.yml"
+    result = parse_yaml_files_to_semantic_manifest([YamlConfigFile(filepath=str(path), contents=path.read_text())])
+    assert not result.issues.has_blocking_issues
+    dimensions = {dimension.name: dimension for dimension in sf_civic_manifest.dimensions}
+    assert len(dimensions) > 0
+    assert {
+        dimension.name: dimension.copy(update={"metadata": None}) for dimension in result.semantic_manifest.dimensions
+    } == dimensions
+
+
+@pytest.mark.parametrize(
+    "settings, message",
+    (
+        ({"entity": "pier"}, "There is no entity `pier`. Use one of these: "),
+        ({"entity": "complaint"}, "`complaint` is a role. Use the entity `dbi_complaint`"),
+        ({"name": "proposed_use"}, "`permit__proposed_use` has more than one definition"),
+        ({"name": "inspection_state"}, "`permit__inspection_state` has more than one top-level definition"),
+        ({"type": "time"}, "It can't have `type: time` yet"),
+        ({"dimensions": []}, "List the dimensions that its `expr` uses"),
+        ({"dimensions": ["permit_status", "permit_status"]}, "`permit_status` is more than once"),
+        ({"dimensions": ["inspection_state"]}, "`inspection_state` is also a top-level dimension"),
+        ({"dimensions": ["inspection_code"]}, "`inspection_code` isn't a dimension of `permit`"),
+        ({"dimensions": ["proposed_use"]}, "`proposed_use` isn't clear"),
+        ({"dimensions": ["filed_date"]}, "`filed_date` is a time"),
+        ({"dimensions": ["current_state"]}, "`current_state` can't be an input"),
+        ({"dimensions": ["current_state"]}, "Add it to its `entities`"),
+        ({"expr": "{{ Dimension('permit_status') }}"}, "It can't have a template"),
+        ({"expr": "permit_status = 'it\\'s'"}, "Write `''` for a quote"),
+        ({"expr": "permit_status = 'filed"}, "It isn't valid SQL for one value"),
+        ({"expr": "CASE WHEN permit_status"}, "It isn't valid SQL for one value"),
+        ({"expr": "permit_status -- the status"}, "It can't have a comment"),
+        ({"expr": "EXISTS(permit__dbi_inspection_lines WHERE is_failed = 1)"}, "It can't have a subquery"),
+        ({"expr": "(SELECT MAX(permit_status) FROM permits)"}, "It can't have a subquery"),
+        ({"expr": "MAX(permit_status) OVER ()"}, "It can't have a window function"),
+        ({"expr": "MAX(permit_status)"}, "It can't have an aggregation"),
+        ({"expr": '"permit_status"'}, "It can't have a name in quotes"),
+        ({"expr": "permits.permit_status"}, "It can't have a name with a `.`"),
+        ({"expr": "LEFT(permit_type_desc, 1)"}, "`permit_type_desc` isn't one of its `dimensions`"),
+        ({"expr": "permit_status = ?"}, "It can't have `?`"),
+        # These are fine.
+        ({"expr": "LEFT(CAST(permit_status AS VARCHAR), 1)::text IS DISTINCT FROM 'f'"}, None),
+        ({"expr": "permit_status SIMILAR TO 'f%'"}, None),
+    ),
+)
+def test_invalid_top_level_dimension(
+    sf_civic_manifest: PydanticSemanticManifest, settings: Mapping[str, object], message: Optional[str]
+) -> None:
+    """The message says what to change, and nothing else is wrong."""
+    manifest = _copy_with_dimension(
+        sf_civic_manifest,
+        "dbi_inspection_lines",
+        {"name": "proposed_use", "type": "categorical", "aggregation": {"per": "permit", "agg": "max"}},
+    )
+    # Each row is a permit, but no column says which one.
+    (permits,) = (model for model in manifest.semantic_models if model.name == "building_permits")
+    archive = {"name": "current_state", "type": "categorical"}
+    manifest.semantic_models = [
+        *manifest.semantic_models,
+        permits.copy(
+            deep=True,
+            update={
+                "name": "archive",
+                "primary_entity": "permit",
+                "entities": [],
+                "measures": [],
+                "dimensions": [PydanticDimension.parse_obj(archive)],
+            },
+        ),
+    ]
+    (inspections,) = (model for model in manifest.semantic_models if model.name == "dbi_violations")
+    (complaint,) = (entity for entity in inspections.entities if entity.name == "dbi_complaint")
+    complaint.role = "complaint"
+    definition = {
+        "name": "some_value",
+        "entity": "permit",
+        "type": "categorical",
+        "dimensions": ["permit_status"],
+        "expr": "permit_status",
+        **settings,
+    }
+    manifest.dimensions = [*manifest.dimensions, PydanticTopLevelDimension.parse_obj(definition)]
+    issues = TopLevelDimensionRule.validate_manifest(manifest)
+    messages = [issue.message for issue in issues if issue.level is ValidationIssueLevel.ERROR]
+    if message is None:
+        assert messages == []
+        return
+    start = f"The dimension `{definition['name']}` isn't valid. "
+    assert any(text.startswith(start) and message in text for text in messages), messages

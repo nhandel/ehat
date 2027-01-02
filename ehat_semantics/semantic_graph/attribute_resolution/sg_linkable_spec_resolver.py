@@ -108,11 +108,6 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         cache_result = self._result_cache_for_distinct_values.get(cache_key)
         if cache_result:
             return cache_result.value
-        asked_names = (set_filter.element_name_allowlist if set_filter is not None else None) or frozenset()
-        # These are needed to find out whether a top-level dimension is available.
-        input_names = self._top_level_dimension_lookup.get_input_names(asked_names)
-        if set_filter is not None and input_names:
-            set_filter = set_filter.copy(element_name_allowlist=asked_names | input_names)
         tries_to_union: list[DunderNameTrie] = []
         for local_model_node in self._local_model_nodes:
             source_nodes = FrozenOrderedSet((local_model_node,))
@@ -153,8 +148,6 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         result = GroupByItemSet.create_from_trie(
             add_top_level_dimensions(result_trie, self._top_level_dimension_lookup)
         )
-        if input_names:
-            result = result.with_element_names(asked_names)
 
         return self._result_cache_for_distinct_values.set_and_get(
             cache_key, result, weight=self._result_cache_weight(result)

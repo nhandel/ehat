@@ -147,6 +147,11 @@ def test_definition() -> None:
         ("[is_gift, status]", "[is_gift, archive]", "Add it to its `entities`, with the column in `expr`."),
         ("[is_gift, status]", "[is_gift, user]", "some warehouses read it as a function"),
         ("ELSE status", "ELSE priority", "`priority`"),
+        ("is_gift THEN", "EXISTS(order__tags WHERE tag_name = 'gift') THEN", "It can't have a subquery."),
+        ("ELSE status", "ELSE MAX(status)", "It can't have an aggregation"),
+        ("ELSE status", "ELSE MAX(status) OVER ()", "It can't have a window function"),
+        ("ELSE status", "ELSE orders.status", "such as the name of a table"),
+        ("ELSE status END", "ELSE status", "It isn't valid SQL for one value."),
     ),
 )
 def test_problem(old: str, new: str, message: str) -> None:

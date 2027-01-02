@@ -209,6 +209,40 @@ a model of the orders, and it makes no difference if there is one.
 Not available: models with validity windows or partitions, fields of other models in `expr`, and metrics that use such a
 dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`.
 
+### Calculate a dimension from other dimensions
+
+SQL on the columns of a table goes in the model of that table. SQL on dimensions goes top-level, like a metric:
+
+```yaml
+dimension:
+  name: order_kind
+  entity: order
+  type: categorical
+  dimensions: [is_gift, status]
+  expr: "CASE WHEN is_gift THEN 'gift' ELSE status END"
+---
+dimension:
+  name: tag_count_group
+  entity: order
+  type: categorical
+  dimensions: [number_of_tags]
+  expr: "CASE WHEN number_of_tags = 0 THEN '0' WHEN number_of_tags <= 2 THEN '1-2' ELSE '3+' END"
+```
+
+Here, `status` is a column of the orders, and `is_gift` and `number_of_tags` are calculated from the tags. Then
+`order__order_kind` works like any other field, also as `item__order__order_kind`, for a role such as `first_order__order_kind`,
+and in the filter of a metric.
+
+- `dimensions` lists the names that `expr` uses. They're categorical dimensions of the same entity, from any semantic model, and
+  each of them has one definition.
+- `expr` can use any function for one row. A name that isn't listed, a table in front of a name, a subquery, an aggregation and
+  a window function are errors when the manifest is checked. If it's not clear whether a word is a column, that's an error too.
+- In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`.
+- As in the section above, a query without a metric lists the orders of the model where `order` is the primary entity.
+
+Not available yet: times, metrics, other top-level dimensions and dimensions of other entities in `dimensions`, `type: time`, and
+the use of such a dimension inside of `EXISTS` or `EACH`.
+
 ### One row for each tag
 
 For the revenue of the orders with each tag, use `EACH` in the group-by. It needs nothing in the manifest:

@@ -31,6 +31,10 @@ _FUNCTION_WITHOUT_PARENTHESES = re.compile(
 )
 
 _INVALID_SQL = "It isn't valid SQL for one value."
+_HAS_SUBQUERY = (
+    "It can't have a subquery. To use the rows of another table, define a dimension with an `aggregation` in its semantic model, "
+    "and list that in `dimensions`."
+)
 
 
 def find_expr_problem(expr: str, input_names: Sequence[str]) -> Optional[str]:
@@ -49,6 +53,9 @@ def find_expr_problem(expr: str, input_names: Sequence[str]) -> Optional[str]:
         return _INVALID_SQL
     if any(token.comments for token in tokens):
         return "It can't have a comment. Use the `description` of the dimension instead."
+    # `EXISTS(order__tags WHERE ...)` is only for filters. It isn't SQL, so it can't be parsed.
+    if any(_is_word(token) and token.text.upper() == "EXISTS" for token in tokens):
+        return _HAS_SUBQUERY
     # Parsed first, as this knows e.g. that `status` in `(SELECT status FROM orders)` isn't the problem.
     return _find_problem_with_structure(expr) or _find_problem_with_words(tokens, input_names)
 
@@ -86,11 +93,8 @@ def _find_problem_with_structure(expr: str) -> Optional[str]:
     if len(parsed_exprs) == 0:
         return _INVALID_SQL
     for parsed_expr in parsed_exprs:
-        if parsed_expr.find(exp.Select, exp.Subquery, exp.Exists) is not None:
-            return (
-                "It can't have a subquery. To use the rows of another table, define a dimension with an `aggregation` in its "
-                "semantic model, and list that in `dimensions`."
-            )
+        if parsed_expr.find(exp.Select, exp.Subquery) is not None:
+            return _HAS_SUBQUERY
         if parsed_expr.find(exp.Window) is not None:
             return "It can't have a window function, as it's calculated from the values of one entity."
         if parsed_expr.find(exp.AggFunc, exp.Star) is not None:

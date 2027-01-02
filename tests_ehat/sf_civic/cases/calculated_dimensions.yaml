@@ -215,3 +215,52 @@
   metricflow_v2:
     cause: converter
     about: "As in top_level_dimension."
+
+- name: top_level_dimension_next_to_an_input
+  about: "Two metrics of the same permits, with the state and the status that it uses. permit_3 isn't issued."
+  metrics: [permits_filed, permit_effective_cost_usd]
+  group_by: [permit__inspection_state, permit__permit_status]
+  columns: [permit__inspection_state, permit__permit_status, permits_filed, permit_effective_cost_usd]
+  rows:
+    - ["failed", "issued", 1, 1000.0]
+    - ["issued", "issued", 1, 200.0]
+    - ["not visited", "filed", 1, 4.0]
+    - ["not visited", "issued", 2, 30.5]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_for_previous_month
+  about: "Both places with payments have parking meters. txn_4 has no place, so that group is empty, also in the next month."
+  metrics: [parking_revenue_usd, parking_revenue_prev_month]
+  group_by: [metric_time__month, geo__neighborhood__has_parking_meters]
+  columns: [metric_time__month, geo__neighborhood__has_parking_meters, parking_revenue_usd, parking_revenue_prev_month]
+  rows:
+    - [2026-01-01, true, 15.5, null]
+    - [2026-02-01, true, 4.25, 15.5]
+    - [2026-02-01, null, 1.25, null]
+    - [2026-03-01, true, null, 4.25]
+    - [2026-03-01, null, null, 1.25]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_in_filter_of_running_total
+  about: "As in rolling_seven_days, without case_4 from February 2, as it has no place."
+  metrics: [rolling_7d_cases_311]
+  group_by: [metric_time__day]
+  time_range: [2026-02-01, 2026-02-10]
+  where:
+    - "{{ Dimension('geo__neighborhood__has_parking_meters') }}"
+  columns: [metric_time__day, rolling_7d_cases_311]
+  rows:
+    - [2026-02-01, 3]
+    - [2026-02-02, 3]
+    - [2026-02-03, 3]
+    - [2026-02-04, 3]
+    - [2026-02-05, 3]
+    - [2026-02-06, 2]
+    - [2026-02-07, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."

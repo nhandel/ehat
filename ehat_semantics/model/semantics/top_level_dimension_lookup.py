@@ -56,12 +56,3 @@ class TopLevelDimensionLookup:
             if dimension.name == spec.element_name:
                 return dimension
         return None
-
-    def get_input_names(self, dimension_names: frozenset[str]) -> frozenset[str]:
-        """Return the names of the inputs of all top-level dimensions with these names."""
-        return frozenset(
-            input_name
-            for dimension in self._dimensions
-            if dimension.name in dimension_names
-            for input_name in dimension.dimensions
-        )

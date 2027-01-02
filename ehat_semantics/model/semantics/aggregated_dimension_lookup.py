@@ -97,8 +97,6 @@ class AggregatedDimensionLookup:
                 if dimension.aggregation is not None:
                     yield f"Dimension `{dimension.name}` {in_model}", dimension.aggregation.where
                     yield f"Dimension `{dimension.name}` {in_model}", dimension.aggregation.order_by
-        for top_level_dimension in semantic_manifest.dimensions:
-            yield f"Dimension `{top_level_dimension.name}`", top_level_dimension.expr
         for metric in semantic_manifest.metrics:
             yield f"Metric `{metric.name}`", metric.type_params.expr
 

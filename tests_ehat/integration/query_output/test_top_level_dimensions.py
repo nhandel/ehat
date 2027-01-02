@@ -8,7 +8,7 @@
     5      closed  a tag without name 160     January 3   closed      1-2
 
 The orders also have `written_kind`, a normal dimension with the values of `order_kind` in this table. A query has to return the
-same rows with either of them.
+same rows with either of them. It's the same for `written_is_open` and `is_open`, which needs no joins for an order.
 
 Items 1 and 2 are from order 1, and item 3 is from order 4. Item 4 has no order, and item 5 has one that isn't in the orders.
 """
@@ -34,12 +34,12 @@ pytestmark = pytest.mark.duckdb_only
 
 _TABLES = {
     "tl_orders": """(VALUES
-        (1, 'c1', 'open', 10, TIMESTAMP '2020-01-01', 'gift'),
-        (2, 'c1', 'open', 20, TIMESTAMP '2020-01-02', 'gift'),
-        (3, 'c2', 'closed', 40, TIMESTAMP '2020-01-02', 'closed'),
-        (4, 'c2', NULL, 80, TIMESTAMP '2020-01-03', NULL),
-        (5, 'c3', 'closed', 160, TIMESTAMP '2020-01-03', 'closed')
-    ) AS t (order_id, customer_id, status, amount, ordered_at, written_kind)""",
+        (1, 'c1', 'open', 10, TIMESTAMP '2020-01-01', 'gift', true),
+        (2, 'c1', 'open', 20, TIMESTAMP '2020-01-02', 'gift', true),
+        (3, 'c2', 'closed', 40, TIMESTAMP '2020-01-02', 'closed', false),
+        (4, 'c2', NULL, 80, TIMESTAMP '2020-01-03', NULL, true),
+        (5, 'c3', 'closed', 160, TIMESTAMP '2020-01-03', 'closed', false)
+    ) AS t (order_id, customer_id, status, amount, ordered_at, written_kind, written_is_open)""",
     "tl_order_tags": """(VALUES
         (1, 1, 'gift'), (2, 1, 'gift'), (3, 1, 'blue'), (4, 2, 'gift'), (5, 3, 'sale'), (6, 3, 'red'), (7, 5, NULL),
         (8, NULL, 'gift')
@@ -62,6 +62,9 @@ _TABLES = {
     ) AS t (item_id, order_id, status, quantity, sold_at)""",
     "tl_returns": """(VALUES (1, 1), (2, 2), (3, 3), (4, 4), (5, NULL)) AS t (return_id, item_id)""",
     "tl_refunds": """(VALUES (1, 1), (2, 3)) AS t (refund_id, return_id)""",
+    # The account of a shipment can be from another customer than the order.
+    "tl_shipments": """(VALUES (1, 1, 'a2'), (2, 3, 'a1'), (3, 1, 'a2')) AS t (shipment_id, order_id, account_id)""",
+    "tl_accounts": """(VALUES ('a1', 'c1'), ('a2', 'c2')) AS t (account_id, customer_id)""",
     "tl_customers": """(VALUES
         ('c1', 'east', 1), ('c2', 'west', 3), ('c3', 'west', 5), ('c4', 'west', NULL)
     ) AS t (customer_id, region, first_order_id)""",
@@ -72,6 +75,7 @@ project_configuration:
   time_spines:
     - node_relation: {alias: mf_time_spine, schema_name: $schema}
       primary_column: {name: ds, time_granularity: day}
+      custom_granularities: [{name: alien_day}]
 ---
 semantic_model:
   name: orders
@@ -89,6 +93,8 @@ semantic_model:
     - {name: ordered_at, type: time, type_params: {time_granularity: day}}
     - {name: status, type: categorical}
     - {name: written_kind, type: categorical}
+    - {name: written_is_open, type: categorical}
+    - {name: number_of_orders, type: categorical, aggregation: {per: customer, agg: count}}
 ---
 semantic_model:
   name: order_tags
@@ -129,6 +135,7 @@ semantic_model:
     - {name: order, type: foreign, expr: order_id}
   measures:
     - {name: quantity, agg: sum, create_metric: true}
+    - {name: sales, expr: "1", agg: sum, create_metric: true}
   dimensions:
     - {name: sold_at, type: time, type_params: {time_granularity: day}}
     - {name: status, type: categorical}
@@ -156,6 +163,26 @@ semantic_model:
     - {name: refunds, expr: "1", agg: sum, create_metric: true}
   dimensions:
     - {name: refunded_at, type: time, expr: "TIMESTAMP '2020-01-05'", type_params: {time_granularity: day}}
+---
+semantic_model:
+  name: shipments
+  node_relation: {schema_name: $schema, alias: tl_shipments}
+  defaults: {agg_time_dimension: shipped_at}
+  entities:
+    - {name: shipment, type: primary, expr: shipment_id}
+    - {name: order, type: foreign, expr: order_id, default_path_to: [customer, first_order]}
+    - {name: account, type: foreign, expr: account_id}
+  measures:
+    - {name: shipments, expr: "1", agg: sum, create_metric: true}
+  dimensions:
+    - {name: shipped_at, type: time, expr: "TIMESTAMP '2020-01-05'", type_params: {time_granularity: day}}
+---
+semantic_model:
+  name: accounts
+  node_relation: {schema_name: $schema, alias: tl_accounts}
+  entities:
+    - {name: account, type: primary, expr: account_id}
+    - {name: customer, type: foreign, expr: customer_id}
 ---
 semantic_model:
   name: customers
@@ -207,6 +234,13 @@ dimension:
   dimensions: [level]
   expr: level
 ---
+dimension:
+  name: customer_group
+  entity: customer
+  type: categorical
+  dimensions: [region, number_of_orders]
+  expr: "region || CASE WHEN number_of_orders > 1 THEN ' many' ELSE ' one' END"
+---
 # An item has a dimension with the same name, and its `status` is a different one.
 dimension:
   name: order_kind
@@ -241,6 +275,13 @@ metric:
   type_params: {expr: before, metrics: [{name: revenue, offset_window: 1 day, alias: before}]}
 ---
 metric:
+  name: revenue_alien_day_before
+  type: derived
+  type_params:
+    expr: before
+    metrics: [{name: revenue_on_every_day, offset_window: 1 alien_day, alias: before}]
+---
+metric:
   name: revenue_growth
   type: derived
   type_params:
@@ -253,10 +294,16 @@ metric:
   type_params: {measure: {name: revenue, join_to_timespine: true, fill_nulls_with: 0}}
 ---
 metric:
+  name: open_revenue
+  type: simple
+  type_params: {measure: revenue}
+  filter: "{{ Dimension('order__is_open') }}"
+---
+metric:
   name: orders_with_a_sale
   type: conversion
   type_params:
-    conversion_type_params: {base_measure: orders, conversion_measure: quantity, entity: order, calculation: conversions}
+    conversion_type_params: {base_measure: orders, conversion_measure: sales, entity: order, calculation: conversions}
 """
 
 # The same metrics, once for each of the names of the kind of an order.
@@ -292,8 +339,18 @@ metric:
   name: gift_orders_with_a_sale_$name
   type: conversion
   type_params:
-    conversion_type_params: {base_measure: orders, conversion_measure: quantity, entity: order, calculation: conversions}
+    conversion_type_params: {base_measure: orders, conversion_measure: sales, entity: order, calculation: conversions}
   filter: "{{ Dimension('order__$name') }} = 'gift'"
+---
+metric:
+  name: gift_sales_of_orders_$name
+  type: conversion
+  type_params:
+    conversion_type_params:
+      base_measure: orders
+      conversion_measure: {name: sales, filter: "{{ Dimension('order__$name') }} = 'gift'"}
+      entity: order
+      calculation: conversions
 ---
 metric:
   name: gift_revenue_on_every_day_$name
@@ -374,6 +431,20 @@ def engine(it_helpers: IntegrationTestHelpers) -> Iterator[EhatEngine]:
                 (5, "closed", "closed", 160),
             ),
         ),
+        # Each metric has its own path to the customer. For shipments, the default is the one through the order.
+        (
+            ("revenue", "shipments"),
+            ("customer__customer_group",),
+            (),
+            (("east many", 30, 2), ("west many", 120, 1), ("west one", 160, None)),
+        ),
+        (("shipments",), ("account__customer__customer_group",), (), (("west many", 2), ("east many", 1))),
+        (
+            ("shipments",),
+            ("customer__customer_group", "account__customer__customer_group"),
+            ("{{ Dimension('customer__customer_group') }} <> {{ Dimension('account__customer__customer_group') }}",),
+            (("east many", "west many", 2), ("west many", "east many", 1)),
+        ),
         # Two dimensions with the same input, and that input as well.
         (
             ("revenue",),
@@ -391,6 +462,8 @@ def engine(it_helpers: IntegrationTestHelpers) -> Iterator[EhatEngine]:
         # Without a metric.
         ((), ("order__order_kind",), (), (("gift",), ("closed",), (None,))),
         ((), ("order__is_open",), (), ((True,), (False,))),
+        # The orders are also the ones to list for a role.
+        ((), ("first_order__tag_count_group",), (), (("3+",), ("1-2",), ("0",))),
         ((), ("order", "order__tag_count_group"), (), ((1, "3+"), (2, "1-2"), (3, "1-2"), (4, "0"), (5, "1-2"))),
     ),
 )
@@ -440,6 +513,29 @@ def test_listed_names(engine: EhatEngine) -> None:
     for name in ("order__order_kind", "first_order__order_kind", "item__order_kind"):
         if name not in names_without_metrics:
             pytest.fail(f"Expected {name} in {sorted(names_without_metrics)}")
+
+
+def test_name_with_several_paths(it_helpers: IntegrationTestHelpers, engine: EhatEngine) -> None:
+    """Without a default, a query needs the full name, as for the inputs."""
+    other_engine = _create_engine(it_helpers, _MANIFEST_YAML.replace(", default_path_to: [customer, first_order]", ""))
+    query = EhatQueryRequest.create(metric_names=("shipments",), group_by_names=("customer__customer_group",))
+    engine.explain(query)
+    with pytest.raises(InvalidQueryException) as exception_info:
+        other_engine.explain(query)
+    for name in ("order__customer__customer_group", "account__customer__customer_group"):
+        if name not in str(exception_info.value):
+            pytest.fail(f"Expected {name} in: {exception_info.value}")
+
+
+def test_input_that_is_not_available(engine: EhatEngine) -> None:
+    """Without a metric, a role only has the dimensions with an `aggregation`, and not the status."""
+    for name, is_available in (("is_gift", True), ("status", False), ("order_kind", False), ("tag_count_group", True)):
+        query = EhatQueryRequest.create(metric_names=(), group_by_names=(f"first_order__{name}",))
+        if is_available:
+            engine.explain(query)
+        else:
+            with pytest.raises(InvalidQueryException):
+                engine.explain(query)
 
 
 def test_order_by(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
@@ -546,9 +642,6 @@ def test_unsupported_use(
         pytest.fail(f"Expected {message} in: {exception_info.value}")
 
 
-_KINDS = ("order_kind", "written_kind")
-
-
 def _get_rows(
     engine: EhatEngine,
     it_helpers: IntegrationTestHelpers,
@@ -578,20 +671,32 @@ def _get_rows(
         "revenue_last_2_days",
         "revenue_to_date",
         "revenue_day_before",
+        "revenue_alien_day_before",
         "revenue_growth",
         "revenue_on_every_day",
         "orders_with_a_sale",
     ),
 )
 @pytest.mark.parametrize(
+    "names, value, other_values",
+    (
+        (("order_kind", "written_kind"), "'gift'", "IS NULL"),
+        (("is_open", "written_is_open"), "TRUE", "= FALSE"),
+    ),
+)
+@pytest.mark.parametrize(
     "group_by_names, where",
     (
         (("metric_time__day", "order__$kind"), ()),
-        (("metric_time__day",), ("{{ Dimension('order__$kind') }} = 'gift'",)),
-        (("metric_time__day",), ("{{ Dimension('order__$kind') }} IS NULL",)),
+        (("metric_time__day",), ("{{ Dimension('order__$kind') }} = $value",)),
+        (("metric_time__day",), ("{{ Dimension('order__$kind') }} $other_values",)),
         (
             ("metric_time__month", "order__$kind"),
-            ("{{ Dimension('order__$kind') }} = 'gift'", "{{ TimeDimension('metric_time', 'day') }} < '2020-01-03'"),
+            ("{{ Dimension('order__$kind') }} = $value", "{{ TimeDimension('metric_time', 'day') }} <> '2020-01-03'"),
+        ),
+        (
+            ("metric_time__day",),
+            ("{{ Dimension('order__$kind') }} = $value", "{{ TimeDimension('metric_time', 'day') }} > '2020-01-01'"),
         ),
     ),
 )
@@ -599,21 +704,29 @@ def test_same_as_written_values(
     engine: EhatEngine,
     it_helpers: IntegrationTestHelpers,
     metric_name: str,
+    names: Sequence[str],
+    value: str,
+    other_values: str,
     group_by_names: Sequence[str],
     where: Sequence[str],
 ) -> None:
     """Every kind of metric gives the same rows as with a normal dimension that has the values in a column."""
-    (names, filters), (written_names, written_filters) = (
+    if "is_open" in names and metric_name.startswith("quantity"):
+        pytest.skip("Item 5 has an order that isn't in the orders. It's open, as its status isn't known.")
+    (calculated_names, filters), (written_names, written_filters) = (
         (
-            tuple(name.replace("$kind", kind) for name in group_by_names),
-            tuple(filter_sql.replace("$kind", kind) for filter_sql in where),
+            tuple(group_by_name.replace("$kind", name) for group_by_name in group_by_names),
+            tuple(
+                filter_sql.replace("$kind", name).replace("$value", value).replace("$other_values", other_values)
+                for filter_sql in where
+            ),
         )
-        for kind in _KINDS
+        for name in names
     )
     expected_rows = _get_rows(engine, it_helpers, (metric_name,), written_names, written_filters)
     if len(expected_rows) == 0:
         pytest.fail("There is nothing to compare.")
-    _check_rows(engine, it_helpers.sql_client, (metric_name,), filters, expected_rows, group_by_names=names)
+    _check_rows(engine, it_helpers.sql_client, (metric_name,), filters, expected_rows, group_by_names=calculated_names)
 
 
 @pytest.mark.parametrize(
@@ -624,6 +737,7 @@ def test_same_as_written_values(
         "gift_revenue_day_before",
         "gift_share",
         "gift_orders_with_a_sale",
+        "gift_sales_of_orders",
         "gift_revenue_on_every_day",
     ),
 )
@@ -640,6 +754,12 @@ def test_filter_of_metric(
     if all(row[-2] is None for row in expected_rows) or all(row[-2] == row[-1] for row in expected_rows):
         pytest.fail(f"The filter has no effect that could be compared: {expected_rows}")
     _check_rows(engine, it_helpers.sql_client, metric_names, (), expected_rows, group_by_names=group_by_names)
+
+
+def test_metrics_with_different_filters(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """Each metric only uses the dimension in its own filter."""
+    metric_names = ("gift_revenue_order_kind", "open_revenue", "revenue")
+    _check_rows(engine, it_helpers.sql_client, metric_names, (), ((30, 110, 310),))
 
 
 @pytest.mark.parametrize("metric_name", ("quantity", "quantity_last_2_days"))
