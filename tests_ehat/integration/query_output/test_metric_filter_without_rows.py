@@ -169,6 +169,16 @@ metric:
   type_params: {expr: 2 * tag_count, metrics: [{name: tag_count}]}
 ---
 metric:
+  name: twice_the_weight_or_7
+  type: derived
+  type_params: {expr: 2 * total_weight, fill_nulls_with: 7, metrics: [{name: total_weight}]}
+---
+metric:
+  name: weight_per_tag_or_7
+  type: ratio
+  type_params: {numerator: {name: total_weight}, denominator: {name: tag_count}, fill_nulls_with: 7}
+---
+metric:
   name: tags_to_date
   type: cumulative
   type_params: {measure: tag_count}
@@ -343,6 +353,29 @@ def test_order_without_customer(  # noqa: D103
     engine: EhatEngine, it_helpers: IntegrationTestHelpers, where: str, expected_revenue: Optional[int]
 ) -> None:
     _check_rows(engine, it_helpers.sql_client, ("revenue",), (where,), ((expected_revenue,),))
+
+
+@pytest.mark.parametrize(
+    "metric_name, values",
+    (
+        # The values for the orders 1, 2, 3 and 5, and for the tag without an order. Order 4 has no tags.
+        ("twice_the_weight_or_7", (18, 12, None, 2, 18)),
+        ("weight_per_tag_or_7", (3, 3, None, 1, 9)),
+    ),
+)
+def test_fill_value_of_formula(
+    engine: EhatEngine, it_helpers: IntegrationTestHelpers, metric_name: str, values: Sequence[Optional[int]]
+) -> None:
+    """A filter sees the same value as a query, and the fill value is for an order without any tags.
+
+    The weight of the tag of order 3 is unknown. A formula doesn't fill the values that its inputs don't have.
+    """
+    sql_client = it_helpers.sql_client
+    rows = tuple(zip((1, 2, 3, 5, None), values))
+    _check_rows(engine, sql_client, (metric_name,), (), rows, ("order",))
+    for comparison, revenue in (("IS NULL", 40), ("= 7", 80)):
+        where = f"{{{{ Metric('{metric_name}', ['order']) }}}} {comparison}"
+        _check_rows(engine, sql_client, ("revenue",), (where,), ((revenue,),))
 
 
 def test_other_queries(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:

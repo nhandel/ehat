@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import logging
 from collections.abc import Mapping
 from functools import cached_property
@@ -71,6 +72,10 @@ class PercentileWindowSqlBuilder:
         self._select_node = select_node
         self._source_columns = source_node.select_columns
         self._percentile_columns: list[SqlSelectColumn] = []
+        # A dimension can have such a name as well, e.g. `percentile_0` of the entity `ehat`.
+        source_names = {column.column_alias.lower() for column in self._source_columns}
+        names = (f"ehat__percentile_{number}" for number in itertools.count())
+        self._unused_names = (name for name in names if name not in source_names)
 
     @cached_property
     def _source_alias(self) -> str:
@@ -109,10 +114,10 @@ class PercentileWindowSqlBuilder:
         """Replace exact percentiles, which can also be in a function, e.g. `COALESCE(<median of b.amount>, 0)`."""
         function_expr = expr.as_aggregate_function_expression
         if function_expr is not None:
-            return SqlAggregateFunctionExpression.create(
-                function_expr.sql_function,
-                tuple(self._replace_percentiles(argument) for argument in function_expr.sql_function_args),
-            )
+            arguments = tuple(self._replace_percentiles(argument) for argument in function_expr.sql_function_args)
+            if all(new is old for new, old in zip(arguments, function_expr.sql_function_args)):
+                return expr
+            return SqlAggregateFunctionExpression.create(function_expr.sql_function, arguments)
         percentile_expr = expr.as_percentile_expression
         if percentile_expr is None:
             return expr
@@ -132,7 +137,7 @@ class PercentileWindowSqlBuilder:
                 ),
                 partition_by_args=tuple(self._read_from_source(column.expr) for column in self._select_node.group_bys),
             ),
-            column_alias=f"ehat__percentile_{len(self._percentile_columns)}",
+            column_alias=next(self._unused_names),
         )
         self._percentile_columns.append(percentile_column)
         return SqlAggregateFunctionExpression.create(

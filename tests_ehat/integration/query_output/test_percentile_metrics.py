@@ -100,6 +100,20 @@ semantic_model:
   entities: [{name: customer, type: primary, expr: customer_id}]
   dimensions: [{name: region, type: categorical}]
 ---
+semantic_model:
+  name: orders_of_ehat
+  node_relation: {schema_name: $schema, alias: eh_test_percentile_orders}
+  defaults: {agg_time_dimension: ordered_at}
+  entities: [{name: ehat, type: primary, expr: order_id}]
+  dimensions:
+    - {name: ordered_at, type: time, type_params: {time_granularity: day}}
+    - {name: percentile_0, type: categorical, expr: status}
+---
+metric:
+  name: number_of_customers
+  type: simple
+  type_params: {expr: customer_id, metric_aggregation_params: {semantic_model: orders, agg: count_distinct}}
+---
 metric:
   name: orders
   type: simple
@@ -136,6 +150,9 @@ metric:
     )
     + _create_metric_yaml("total_amount", _AMOUNT, "agg: sum")
     + _create_metric_yaml("median_amount", _AMOUNT, "agg: median")
+    + _create_metric_yaml("median_amount_of_ehat", _AMOUNT, "agg: median").replace(
+        "semantic_model: orders", "semantic_model: orders_of_ehat"
+    )
     + _create_metric_yaml("median_tax", _TAX, "agg: median")
     + _create_metric_yaml("p90_amount", _AMOUNT, "agg: percentile, agg_params: {percentile: 0.9}")
     + _create_metric_yaml(
@@ -243,7 +260,23 @@ _QUERIES = (
     _Query("to_date", ("median_amount_to_date",), (), (), ((5,),)),
     _Query("derived", ("median_gap",), ("order__status",), (), (("open", 10), ("paid", -50), (None, 43.5))),
     # The median is 1.5 for customer 1 and 6.5 for customer 2.
-    _Query("metric_filter", ("orders",), (), ("{{ Metric('median_amount', ['customer']) }} > 1.5",), ((3,),)),
+    _Query("metric_filter", ("orders",), (), ("{{ Metric('median_amount', ['customer']) }} > 6",), ((3,),)),
+    # For BigQuery, the median is in a column that would have the same name as this dimension.
+    _Query(
+        "name_of_dimension",
+        ("median_amount_of_ehat",),
+        ("ehat__percentile_0",),
+        (),
+        (("open", 1.5), ("paid", 80), (None, 6.5)),
+    ),
+    # Both are in one SELECT, also in Redshift.
+    _Query(
+        "distinct_count",
+        ("median_order", "number_of_customers"),
+        ("order__status",),
+        (),
+        (("open", 1.5, 1), ("paid", 3.5, 1), (None, 5.5, 1)),
+    ),
 )
 # Some engines don't have this.
 _DISCRETE_QUERIES = (

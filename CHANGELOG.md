@@ -170,10 +170,13 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Keep a line break inside a quoted value of a filter or an `expr`. Indenting the SQL added spaces to the value, so the
   filter could find other rows
 - Return the median and percentile of a metric with decimals on DuckDB and Redshift, also for a `DECIMAL` column without
-  them. On DuckDB, the median of 1 and 2 was 1 or 2 instead of 1.5. Medians of a date or time are now an error on
-  these two, as on most other engines
+  them. On DuckDB, the median of 1 and 2 was 1 instead of 1.5. The result is a floating-point number now, so about 15
+  digits of a large decimal are exact. The median of a date or timestamp is an error now, which worked on DuckDB
 - Compile metrics with an exact median or percentile for BigQuery, which was an error. The approximate one hasn't changed
-- Calculate medians and percentiles of different columns in separate steps on Redshift, which can't have them in one SELECT
+- Calculate exact medians and percentiles of different columns in separate steps on Redshift, which can't have them in one
+  SELECT
+- Let a filter see the same value of a ratio or derived metric with `fill_nulls_with` as a query shows. If a customer only has
+  orders with an unknown amount, that's NULL. The fill value is for customers without orders
 
 ### From MetricFlow after 0.214.0
 
