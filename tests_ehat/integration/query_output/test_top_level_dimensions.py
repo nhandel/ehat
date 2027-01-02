@@ -15,7 +15,6 @@ Items 1 and 2 are from order 1, and item 3 is from order 4. Item 4 has no order,
 
 from __future__ import annotations
 
-import datetime
 import logging
 import textwrap
 from collections.abc import Iterator, Sequence
@@ -27,13 +26,11 @@ from ehat_semantics.specs.query_param_implementations import DimensionOrEntityPa
 from ehat.engine.ehat_engine import EhatEngine, EhatQueryRequest
 from ehat.sql.optimizer.optimization_levels import SqlOptimizationLevel
 from tests_ehat.integration.conftest import IntegrationTestHelpers
-from tests_ehat.integration.query_output.test_exists_filters import _DAY_2, _DAY_3, _check_rows, _create_engine, _Row
+from tests_ehat.integration.query_output.test_exists_filters import _DAY_1, _DAY_2, _check_rows, _create_engine, _Row
 
 logger = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.duckdb_only
-
-_DAY_4 = datetime.datetime(2020, 1, 4)
 
 _TABLES = {
     "tl_orders": """(VALUES
@@ -404,17 +401,17 @@ def engine(it_helpers: IntegrationTestHelpers) -> Iterator[EhatEngine]:
             (),
             (("low open", 10), ("high open", 20), ("low closed", 40), ("high none", 80), ("none closed", 160)),
         ),
-        # The dates of the orders change after the dimension is calculated.
+        # The dates of the orders change after the dimension is calculated, and before the orders are added up.
         (
             ("revenue_day_before",),
-            ("metric_time__day", "order__urgency"),
+            ("metric_time__month", "order__urgency"),
             (),
             (
-                (_DAY_2, "low open", 10),
-                (_DAY_3, "high open", 20),
-                (_DAY_3, "low closed", 40),
-                (_DAY_4, "high none", 80),
-                (_DAY_4, "none closed", 160),
+                (_DAY_1, "low open", 10),
+                (_DAY_1, "high open", 20),
+                (_DAY_1, "low closed", 40),
+                (_DAY_1, "high none", 80),
+                (_DAY_1, "none closed", 160),
             ),
         ),
         (
@@ -545,9 +542,23 @@ def test_name_with_several_paths(it_helpers: IntegrationTestHelpers, engine: Eha
     for name in ("order__customer__customer_group", "account__customer__customer_group"):
         if name not in str(exception_info.value):
             pytest.fail(f"Expected {name} in: {exception_info.value}")
-    for name in ("customer__region", "customer__customer_group"):
-        if name in {dimension.dunder_name for dimension in other_engine.list_dimensions(["shipments"])}:
-            pytest.fail(f"{name} is listed, but it isn't clear which customer it means.")
+
+
+def test_name_that_two_models_have(it_helpers: IntegrationTestHelpers, engine: EhatEngine) -> None:
+    """The dimension isn't available if the joins to its inputs aren't clear, e.g. if two models have the customer of an order."""
+    key = "- {name: order, type: unique, expr: order_id}"
+    other_engine = _create_engine(
+        it_helpers, _MANIFEST_YAML.replace(key, f"{key}\n    - {{name: customer, type: foreign, expr: detail_id}}")
+    )
+    for name in ("order__customer__region", "order__customer__customer_group"):
+        query = EhatQueryRequest.create(metric_names=("quantity",), group_by_names=(name,))
+        for tested_engine, is_available in ((engine, True), (other_engine, False)):
+            names = {dimension.dunder_name for dimension in tested_engine.list_dimensions(["quantity"])}
+            if (name in names) is not is_available:
+                pytest.fail(f"Expected {name} to be listed: {is_available}. These are listed: {sorted(names)}")
+        engine.explain(query)
+        with pytest.raises(InvalidQueryException):
+            other_engine.explain(query)
 
 
 def test_input_that_is_not_available(engine: EhatEngine) -> None:
