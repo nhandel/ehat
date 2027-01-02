@@ -234,8 +234,10 @@ Here, `status` is a column of the orders, and `is_gift` and `number_of_tags` are
 and in the filter of a metric.
 
 - `dimensions` lists the names that `expr` uses. They're categorical dimensions of the same entity, from any semantic model, and
-  each of them has one definition. The name can't be a value, a function or a keyword in SQL, such as `true`,
-  `user` or `group`.
+  each of them has one definition. A name can't be an input if a warehouse reads it as something else, such as `true` and
+  `user`, or if it always needs quotes, such as `group`. A word that only some warehouses reserve is allowed, and can fail on
+  those, such as `type` on Redshift.
+- An input with values that are valid for a period needs a metric in the query, as its date says which value to use.
 - `expr` can use any function that returns one value for one row. A name that isn't listed, a table in front of a name, a
   subquery, an aggregation and a window function are errors when the manifest is checked. If it's not clear whether a word is a
   column, that's an error too.

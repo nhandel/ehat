@@ -32,6 +32,7 @@ from ehat.protocols.sql_client import SqlEngine
 from ehat.sql.optimizer.optimization_levels import SqlOptimizationLevel
 from ehat_semantic_interfaces.parsing.dir_to_model import parse_yaml_files_to_validation_ready_semantic_manifest
 from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
+from ehat_semantic_interfaces.validations.top_level_dimension_expr import find_expr_problem
 from tests_ehat.integration.conftest import IntegrationTestHelpers
 from tests_ehat.integration.query_output.test_exists_filters import _DAY_1, _DAY_2, _check_rows, _create_engine, _Row
 
@@ -929,3 +930,26 @@ saved_query:
         compiler.compile(saved_query="levels")
     if "order__level_copy" not in str(error_info.value):
         pytest.fail(f"Got {error_info.value}")
+
+
+@pytest.mark.parametrize(
+    "expr, is_valid",
+    (
+        ("array_to_string(flatten([[status], ['x']]), ',')", True),
+        # This returns two rows for each order.
+        ("COALESCE(list_value(status, status).unnest(), status)", False),
+    ),
+)
+def test_total(engine: EhatEngine, it_helpers: IntegrationTestHelpers, expr: str, is_valid: bool) -> None:
+    """The validation refuses an `expr` that counts an order more than once, and the total is right for a valid one."""
+    if it_helpers.sql_client.sql_engine_type is not SqlEngine.DUCKDB:
+        pytest.skip("These are functions of DuckDB.")
+    if (find_expr_problem(expr, ("status",)) is None) is not is_valid:
+        pytest.fail(f"Expected that the validation accepts {expr}: {is_valid}")
+    # An engine doesn't validate the manifest.
+    yaml = _MANIFEST_YAML.replace(
+        "  dimensions: [level]\n  expr: level\n", f'  dimensions: [status]\n  expr: "{expr}"\n'
+    )
+    rows = _get_rows(_create_engine(it_helpers, yaml), it_helpers, ("revenue",), ("order__level_copy",), ())
+    if (sum(float(str(row[-1])) for row in rows) == 310) is not is_valid:
+        pytest.fail(f"The revenue of all orders is 310. Got {rows}")

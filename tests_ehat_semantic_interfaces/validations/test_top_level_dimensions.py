@@ -267,6 +267,10 @@ _INPUT_NAMES = ("is_gift", "status", "n")
         "status ->> 'a'",
         "DATE_TRUNC('day', CAST(status AS date))",
         "DATEDIFF('day', n, status)",
+        # Here, `day` is the unit of one function and the name of another one.
+        "DATEDIFF('day', n, status) + DAY(status)",
+        # In Snowflake, this returns many rows, but it only works in a `FROM` there.
+        "array_to_string(flatten([[status], ['x']]), ',')",
         # The name of a type in the warehouse.
         "CAST(status AS order_status)",
     ),
@@ -354,6 +358,17 @@ def test_valid_expr(expr: str) -> None:
         "UPPER(unnest([status]))",
         "explode(status)",
         "arrayJoin([status])",
+        "COALESCE(list_value(status, status).unnest(), status)",
+        "[status, status].UNNEST ()",
+        "unlist([status, status])",
+        "list_value(status, status).unlist()",
+        "regexp_split_to_table(status, 'p')",
+        "generate_subscripts([status, status], 1)",
+        # These find columns by a text, which can be any column.
+        "COLUMNS('status')",
+        "CONCAT(status, columns('__revenue'))",
+        "IDENTIFIER('priority')",
+        "DATE_TRUNC(day, status) + DAY(status)",
         # SQLGlot doesn't know this function, but it knows that only an aggregation is used like this.
         "f(DISTINCT status)",
         "f(status ORDER BY n)",
@@ -383,7 +398,7 @@ def test_invalid_expr(expr: str) -> None:
         # Some warehouses reserve these, and give an error there.
         *((name, True) for name in ("type", "tag", "percent", "rows", "check", "table")),
         # These are values.
-        *((name, False) for name in ("true", "false", "null", "nan")),
+        *((name, False) for name in ("true", "false", "null", "nan", "inf", "infinity")),
         # These are functions.
         *(
             (name, False)
@@ -397,6 +412,8 @@ def test_invalid_expr(expr: str) -> None:
                 "sysdate",
             )
         ),
+        # These are functions of Redshift.
+        *((name, False) for name in ("current_namespace", "current_aws_account")),
         # These need quotes in all warehouses.
         *(
             (name, False)
