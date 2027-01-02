@@ -1119,6 +1119,12 @@ class EhatEngine(AbstractEhatEngine):
         aggregated_dimension_lookup = self._semantic_manifest_lookup.aggregated_dimension_lookup
         if aggregated_dimension_lookup.find(entity_reference, structured_name.element_name) is not None:
             return True
+        top_level_dimension_lookup = self._semantic_manifest_lookup.top_level_dimension_lookup
+        if any(
+            dimension.name == structured_name.element_name
+            for dimension in top_level_dimension_lookup.get_for_query_entity(entity_reference.element_name)
+        ):
+            return True
         return any(
             StructuredLinkableSpecName(
                 entity_link_names=(possible_entity_reference.element_name,), element_name=structured_name.element_name

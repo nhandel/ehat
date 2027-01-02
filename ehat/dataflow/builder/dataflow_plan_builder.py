@@ -1386,9 +1386,10 @@ class DataflowPlanBuilder:
             source_nodes: Sequence[DataflowPlanNode] = self._source_node_set.source_nodes_for_group_by_item_queries
             calculations = find_source_node_recipe_input.dimension_calculations
             # These don't belong to a table, so the query has to know which table has the entities to list.
+            # An error is about the first one, and only the calculated ones are sure to be in the query.
             dimension_specs_of_entities = (
-                *aggregated_dimension_specs,
                 *(calculation.output_spec for calculation in calculations),
+                *aggregated_dimension_specs,
             )
             if dimension_specs_of_entities:
                 source_nodes, marker_specs = self._aggregated_dimension_joiner.add_row_markers(

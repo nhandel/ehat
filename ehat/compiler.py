@@ -153,8 +153,8 @@ class _Planner:
     def check_query_without_metrics(self, query_spec: EhatQuerySpec, sql_engine: SqlEngine) -> None:
         """Raise an error for a query that only works with a metric.
 
-        That's for dimensions with an `aggregation` and top-level dimensions. e.g. for `order__is_gift`, there has to be a table with the orders to list.
-        The query parser doesn't check this. For other queries, this does nothing.
+        That's for dimensions with an `aggregation` and top-level dimensions. e.g. for `order__is_gift`, there has to be a table
+        with the orders to list. The query parser doesn't check this. For other queries, this does nothing.
         """
         if query_spec.metric_specs:
             return
